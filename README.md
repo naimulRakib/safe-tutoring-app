@@ -1,71 +1,225 @@
-SCHOLARGRID - A hackjam Project 2025 by LIGHTBORN
-Deployed link https://scholar-grid.vercel.app/
+# 🛡️ ScholarGrid
 
-The Safe Operating System for Home Education
+**The First Safe Operating System (Safe-OS) for Home Education in Bangladesh.**
 
+A modern, full-stack platform that solves the logistics, trust, and safety crisis in home tutoring using **PostGIS Radar**, **Escrow Payments**, and **Real-time Safety Protocols**.
 
- The Elevator PitchScholarGrid is a hyper-local, safety-first operating system that connects students and tutors using PostGIS radar technology, ensuring verified identities, secure escrow payments, and real-time safety tracking for home education in Dhaka.
- 
-  Demo & VisualsTutor Radar: (PostGIS)
-  
-  Safety Admin HQFind verified tutors within 500m radius.Real-time panic alerts and tracking.Student DashboardTutor ProfileManage active classes & QR attendance.University verified credentials.✨ Key Features🛡️ Safety InfrastructurePanic Protocol: A dedicated "SOS" button for tutors that streams live location and contact details to the Admin Safety HQ.Privacy Shield: Personal contact details (Phone/Address) are hidden until a proposal is explicitly accepted.University Verification: Automatic email validation for BUET, DMC, DU, and other top-tier universities.
-  
-   Hyper-Local IntelligencePostGIS Radar: Instead of browsing endless lists, students see tutors plotted on a map based on real-time geospatial queries.Cluster Zones: Optimized for high-density areas like "Mirpur", "Azimpur", and "Farmgate".🔐 
-   
-   
-   Double-Lock FinanceEscrow Payments: Demo class fees are held securely.2-Step Handshake: 1.  Code 1 (Start): Tutor verifies arrival.2.  Code 2 (End): Student releases payment after class completion.
-   
-   
-   Operating SystemQR Attendance: Digital signature for every class session.Connection Manager: Unified inbox for managing proposals and active contracts.
-   
-   Ghost ID Handling: Robust system to handle legacy or bulk-imported data without crashing
-   
-   
-   Tech StackFramework: 
-   
-   Next.js 15 (App Router, Server Actions)Database: Supabase (PostgreSQL)Geo-Spatial: PostGIS (Geometry & Geography types)Maps: Leaflet.js / React-Leaflet (Dark Mode Custom Tiles)Styling: Tailwind CSS + Lucide React IconsAuthentication: Supabase Auth (Email/Password + Magic Link),Vercel git actions
-   
-   
-   ⚙️ Installation:
-   1. Clone the RepoBashgit clone https://github.com/naimulRakib/safe-tutoring-app.git
+![ScholarGrid Banner](https://via.placeholder.com/1200x400.png?text=SCHOLARGRID+OS+BANNER)
 
+🚀 **Live Demo:** [https://scholar-grid.vercel.app/](https://scholar-grid.vercel.app/)
 
-    cd safe-tutoring-ap
-  
-  2. Install Dependencies (Bash)
-   
-   npm install
-# or
-   yarn install
+---
 
+## 👥 Team Lightborn
 
-   ////Environment keys are not shareable !
-3. Environment SetupCreate a .env.local file in the root directory and add your Supabase credentials:Code snippetNEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+| Member | Role |
+| :--- | :--- |
+| **Naimul Islam** | Lead Architect & Full Stack |
+| **Safat Ahmed** | Frontend UI/UX |
+| **Al Nahian Alif** | Backend & Security |
 
-5. Database Setup (SQL)Run the provided SQL scripts in your Supabase SQL Editor to set up:tutors, students, applications, contracts tables.safety_alerts table with triggered events.Enable postgis extension.(See /database/schema.sql for the full query set).
+**Mentor & Advisor:** S M ABU FAYEEM  
+**Dedicated to:** Shera 23
 
-UsageRun the development server:Bash
+---
 
-npm run dev
+## ✨ Features
 
-Build:
-npm run build
+### 📍 Hyper-Local Radar (Divide & Conquer)
+* **PostGIS Intelligence:** Finds verified tutors within specific clusters (e.g., 500m radius in Mirpur).
+* **Traffic Killer:** Connects neighbors to neighbors, eliminating long commutes.
+* **Low-Token AI:** Uses zone-based filtering to reduce AI processing costs.
 
-Open http://localhost:3000 in your browser.Student Portal: /dashboard (Login as Student)Tutor Portal: /auth/dashboard (Login as Tutor)Admin HQ: /admin/safety (Monitor active threats)Map Radar: /gps (Test the PostGIS features)🤝 Contributing
+### 🔐 Double-Lock Finance
+* **Escrow Security:** Demo class payments are held securely by the system.
+* **2-Step OTP Handshake:**
+    1.  **Arrival Code:** Tutor proves they are at the door.
+    2.  **Release Code:** Student releases payment after class.
 
+### 🛡️ Safety & Privacy Infrastructure
+* **Panic Protocol:** A dedicated "SOS" button for tutors that streams live location to Admin HQ.
+* **Privacy Shield:** Contact details (Phone/Address) are hidden until a "Digital Handshake" is accepted.
+* **Ghost ID Handling:** Robust system to handle bulk-imported data without crashing.
 
-Feautures: 
-PostGIS Distance calculating 
-Mapping with leaflet js, QR react, Gen Ai Api , Groq Sdk LLM chatbot, Extractor js .
-Smart Filtering, 
-Double OTP handshake, Live tracing demo 
-Ai Search with filtered Data for minimal token usage ..
+### ⚡ Smart Operations
+* **QR Attendance:** Digital signature for every class session.
+* **Connection Manager:** Unified inbox for managing proposals and active contracts.
+* **University Verification:** Automatic email validation for BUET, DMC, DU, etc.
 
+---
 
-Available Contribution :
-Make post GIS based GPS more accurate for open source map APi.
+## 🚀 Quick Start
 
-We welcome contributions to make home education safer!Fork the Project.Create your Feature Branch (git checkout -b feature/AmazingFeature).Commit your Changes (git commit -m 'Add some AmazingFeature').Push to the Branch (git push origin feature/AmazingFeature).Open a Pull Request.📄 LicenseDistributed under the MIT License. 
+### Prerequisites
+* **Node.js** 18+ and npm
+* A **Supabase** Project (PostgreSQL + Auth)
+* Enabled **PostGIS** Extension in Supabase
 
-See LICENSE for more information.Built with ❤️ for Safe Education in Bangladesh.
+### Installation
+
+1.  **Clone the repository**
+    ```bash
+    git clone [https://github.com/naimulRakib/safe-tutoring-app.git](https://github.com/naimulRakib/safe-tutoring-app.git)
+    cd safe-tutoring-app
+    ```
+
+2.  **Install dependencies**
+    ```bash
+    npm install
+    # or
+    yarn install
+    ```
+
+3.  **Set up Environment Variables**
+    Create a `.env.local` file in the root directory:
+    ```env
+    NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
+    NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
+    ```
+
+4.  **Database Setup (SQL)**
+    Run the provided SQL scripts (in `/database` folder) to:
+    * Enable `postgis`.
+    * Create tables (`tutors`, `safety_alerts`, `contracts`, etc.).
+    * Set up RLS policies.
+
+5.  **Run the Development Server**
+    ```bash
+    npm run dev
+    ```
+    Open your browser to [http://localhost:3000](http://localhost:3000)
+
+---
+
+## 🔧 Key Technologies
+
+* **Framework:** [Next.js 15](https://nextjs.org/) (App Router & Server Actions)
+* **Database:** [Supabase](https://supabase.com/) (PostgreSQL + Realtime)
+* **Geospatial:** [PostGIS](https://postgis.net/) (Location Indexing)
+* **Maps:** [Leaflet](https://leafletjs.com/) & React-Leaflet (Dark Mode Tiles)
+* **Styling:** [Tailwind CSS](https://tailwindcss.com/)
+* **Icons:** [Lucide React](https://lucide.dev/)
+* **AI/API:** Groq SDK, Gemini 2.0 Flash, Identity Zone Tracker
+
+---
+
+## 📂 Project Structure
+
+```text
+scholar-grid/
+├── app/                          # ⚡ Core Application Logic (Next.js App Router)
+│   ├── admin/                    # Admin Control Center
+│   │   └── safety/               # 🚨 Safety HQ (Live Panic Feed & Map)
+│   │       ├── page.tsx
+│   │       └── SafetyMap.tsx     # Dynamic Leaflet Map
+│   │
+│   ├── auth/                     # 🔐 Authentication Routes
+│   │   ├── callback/             # Supabase Auth Handlers
+│   │   └── login/                # Login Page
+│   │
+│   ├── component/                # 🧩 Reusable UI Components
+│   │   ├── chat/                 # Real-time Communication
+│   │   │   ├── ChatWindow.tsx
+│   │   │   ├── Inbox.tsx
+│   │   │   └── AppointmentScheduler.tsx
+│   │   │
+│   │   ├── dashboard/            # Dashboard Widgets
+│   │   │   ├── ConnectionManager.tsx
+│   │   │   └── StatsCard.tsx
+│   │   │
+│   │   ├── safety/               # Safety Tools
+│   │   │   └── PanicButton.tsx
+│   │   │
+│   │   └── VarsityVerifications.tsx # Email / Varsity Verification Logic
+│   │
+│   ├── dashboard/                # 🎓 Main User Dashboard (Student & Tutor)
+│   │   └── page.tsx              # Master Controller Page
+│   │
+│   ├── gps/                      # 📍 Hyper-Local Radar
+│   │   └── page.tsx              # PostGIS Map Interface
+│   │
+│   ├── studentprofile/           # 👤 Student Profiles (Restricted Access)
+│   │   └── [id]/page.tsx         # Ghost ID & Privacy Logic
+│   │
+│   ├── tutorprofile/             # 👨‍🏫 Tutor Profiles (Public)
+│   │   └── [id]/page.tsx
+│   │
+│   ├── layout.tsx                # Root Layout (Global Fonts & CSS)
+│   └── page.tsx                  # Landing Page
+│
+├── public/                       # 🖼️ Static Assets
+│   ├── images/                   # Banners & Screenshots
+│   └── leaflet/                  # Map Markers & Icons
+│
+├── utils/                        # 🛠️ Utility Functions
+│   └── supabase/
+│       ├── client.ts             # Client-side Supabase Instance
+│       └── server.ts             # Server-side Supabase Instance
+│
+├── .env.local                    # 🔑 Environment Variables
+├── next.config.js                # Next.js Configuration
+├── package.json                  # Dependencies & Scripts
+└── README.md                     # Project Documentation
+🎨 Features Breakdown
+1. The Radar (GPS)
+Interactive map that visualizes "Identity Zones." Students can click a location to find tutors sorted by physical proximity. LLM integration ensures smart recommendations.
+
+2. Admin Safety HQ
+A real-time dashboard for administrators to monitor "Panic Button" triggers. It displays live traces of tutors in distress, even for non-registered (Ghost ID) users.
+
+3. Connection Manager
+Replaces standard chat lists. It separates "Incoming Signals" (Pending Proposals) from "Active Links" (Confirmed Students), unlocking profile data only after acceptance.
+
+4. Escrow Payment on Double OTP Handshake
+Secure transaction model where funds are released only after both parties verify the session.
+
+5. Digital Signatures
+QR-based attendance system ensuring every offline work session is digitally logged and verified.
+
+🌐 Deployment
+Deployed to Vercel: https://scholar-grid.vercel.app/
+
+Push your code to GitHub.
+
+Import the project into Vercel.
+
+Crucial: Add your Environment Variables (NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY) in the Vercel Settings.
+
+Click Deploy.
+
+🐛 Troubleshooting
+Map Not Showing / "Window is not defined"
+
+Make sure you are importing the map component dynamically with ssr: false.
+
+Check if leaflet/dist/leaflet.css is imported in your SafetyMap.tsx.
+
+"Param must be awaited" Error (Next.js 15)
+
+In your [id]/page.tsx files, ensure you are using const { id } = await params; instead of accessing params.id directly.
+
+Database Connection Failed
+
+Verify your .env.local file exists and has the correct Supabase keys.
+
+Check if your database is paused in the Supabase Dashboard.
+
+Ghost ID / Fake Data Errors
+
+If the Admin Dashboard crashes on "Unknown User," ensure your fetchData function handles null senders gracefully (as fixed in AdminSafetyPage.tsx).
+
+Build Errors
+
+Delete the .next folder and node_modules, then run npm install again.
+
+Ensure you are using Node.js 18.17 or higher.
+
+📝 License
+This project is open source and available under the MIT License. It is intended for educational purposes and HackJam 2025 submission.
+
+📧 Contact
+For questions, support, or to report a bug, please open an issue on our GitHub Repository.
+
+Team Lightborn GitHub: @naimulRakib
+
+Hackathon: HackJam 2025
