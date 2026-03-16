@@ -1,12 +1,10 @@
 "use client";
 
-import { useEffect, useState, useMemo } from 'react';
-import { createClient } from '@/app/utils/supabase/client';
-import { 
-  ShieldCheck, Star, Wallet, Zap, History, UserCheck, 
-  TrendingUp, MessageSquare, ArrowUpRight, Loader2, Terminal
+import {
+  ShieldCheck, Star, Wallet, Zap, History, UserCheck,
+  TrendingUp, MessageSquare, ArrowUpRight, Terminal
 } from 'lucide-react';
-import ContractManager from '@/app/component/dashboard/ContractManager'; 
+import ContractManager from '@/app/component/dashboard/ContractManager';
 import ReviewManager from '@/app/component/reviews/ReviewManager';
 import { User } from '@supabase/supabase-js';
 
@@ -27,7 +25,7 @@ export default function TutorDashboard({ user }: { user: User }) {
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="bg-emerald-500 text-black px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-tighter shadow-[0_0_10px_rgba(16,185,129,0.4)]">Tutor Active</span>
-              <span className="text-zinc-600 text-[10px] font-mono uppercase tracking-[0.2em]">// Identity_Verified</span>
+              <span className="text-zinc-600 text-[10px] font-mono uppercase tracking-[0.2em]"> Identity_Verified</span>
             </div>
             <h1 className="text-4xl font-black tracking-tighter uppercase italic">
               Tutor <span className="text-emerald-500">Dashboard</span>

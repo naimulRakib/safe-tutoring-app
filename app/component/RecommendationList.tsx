@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { 
-  Sparkles, MapPin, CheckCircle2, X, Banknote, GraduationCap, 
-  User, BrainCircuit, Eye, MessageCircle 
+import {
+  Sparkles, MapPin, CheckCircle2, X, Banknote, GraduationCap,
+  User, BrainCircuit, Eye, MessageCircle
 } from 'lucide-react';
 import UserCard from './map/UserCard'; // Import your UserCard component
 import { createClient } from '@/app/utils/supabase/client';
+import SmartScoreBadge from './SmartScoreBadge';
 
 interface RecommendationListProps {
   results: any[];
@@ -159,6 +160,15 @@ export default function RecommendationList({
                        </p>
                      </div>
                   </div>
+
+                  {/* Smart Score Breakdown (shown when smart-score data is present) */}
+                  {tutor.score_breakdown && (
+                    <SmartScoreBadge
+                      breakdown={tutor.score_breakdown}
+                      composite={tutor.composite_score ?? score}
+                      compact
+                    />
+                  )}
 
                   {/* Footer & Buttons */}
                   <div className="mt-3 flex items-center justify-between gap-2">

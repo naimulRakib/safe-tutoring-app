@@ -1,10 +1,19 @@
 import { render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import TutorDashboard from '../TutorDashboard';
 import { User } from '@supabase/supabase-js';
 
 // Mock the ContractManager and ReviewManager components
-jest.mock('@/app/component/dashboard/ContractManager', () => () => <div>ContractManager</div>);
-jest.mock('@/app/component/reviews/ReviewManager', () => () => <div>ReviewManager</div>);
+jest.mock('@/app/component/dashboard/ContractManager', () => {
+  return function MockContractManager() {
+    return <div>ContractManager</div>;
+  };
+});
+jest.mock('@/app/component/reviews/ReviewManager', () => {
+  return function MockReviewManager() {
+    return <div>ReviewManager</div>;
+  };
+});
 
 describe('TutorDashboard', () => {
   const mockUser = {

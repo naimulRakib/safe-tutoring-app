@@ -29,7 +29,8 @@ export async function POST(req: Request) {
     });
     
     if (!geoRes.ok) {
-       logger.error("OSM Error:", await geoRes.text());
+       const errorText = await geoRes.text();
+       logger.error({ errorText }, "OSM Error:");
        return NextResponse.json({ zone: "Map Error" }, { status: 500 });
     }
     
@@ -70,7 +71,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ zone: detectedZone });
 
   } catch (error: any) {
-    logger.error("Zone Detect Error:", error);
+    logger.error({ err: error }, "Zone Detect Error:");
     return NextResponse.json({ zone: "Unknown Area" }, { status: 500 });
   }
 }

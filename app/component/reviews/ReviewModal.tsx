@@ -5,7 +5,8 @@ import { createClient } from '@/app/utils/supabase/client';
 import { Star, AlertTriangle, X, Loader2, CheckCircle, User, GraduationCap } from 'lucide-react';
 
 interface ReviewModalProps {
-  appointmentId: string;
+  appointmentId?: string;
+  contractId?: string;
   reviewerId: string;
   revieweeId: string;
   role: 'student' | 'tutor'; // This is the role of the REVIEWER (Me)
@@ -13,7 +14,7 @@ interface ReviewModalProps {
   onSuccess: () => void;
 }
 
-export default function ReviewModal({ appointmentId, reviewerId, revieweeId, role, onClose, onSuccess }: ReviewModalProps) {
+export default function ReviewModal({ appointmentId, contractId, reviewerId, revieweeId, role, onClose, onSuccess }: ReviewModalProps) {
   const supabase = createClient();
   const [rating, setRating] = useState(5); // Default 5 Stars
   const [hoverRating, setHoverRating] = useState(0);
@@ -28,7 +29,8 @@ export default function ReviewModal({ appointmentId, reviewerId, revieweeId, rol
     setLoading(true);
 
     const { error } = await supabase.from('reviews').insert({
-      appointment_id: appointmentId,
+      appointment_id: appointmentId ?? null,
+      contract_id: contractId ?? null,
       reviewer_id: reviewerId,
       reviewee_id: revieweeId,
       rating: rating,
@@ -96,12 +98,17 @@ export default function ReviewModal({ appointmentId, reviewerId, revieweeId, rol
 
         {/* Comment Box */}
         <div className="mb-6">
-          <textarea 
+          <textarea
             className="w-full h-32 bg-black/50 border border-zinc-700 rounded-2xl p-4 text-sm text-white focus:border-zinc-500 outline-none resize-none transition-all placeholder:text-zinc-600"
             placeholder={isTutorReviewing ? "Was the student punctual? Did they pay on time?" : "How was the teaching style? Was the concept clear?"}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
           />
+          {!isTutorReviewing && (
+            <p className="text-[10px] text-zinc-500 mt-1.5 flex items-center gap-1">
+              <User size={10} /> Your review will appear as <span className="text-cyan-500 font-bold">Anonymous Student</span> on the tutor's public profile.
+            </p>
+          )}
         </div>
 
         {/* Strike Toggle (Tutor Only) */}

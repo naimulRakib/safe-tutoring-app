@@ -62,7 +62,7 @@ export async function POST(req: Request) {
     const response = await result.response;
     const text = response.text();
 
-    logger.debug("🤖 Gemini Raw JSON:", text);
+    logger.debug({ text }, "🤖 Gemini Raw JSON:");
 
     // 5. Parse
     let extractedData;

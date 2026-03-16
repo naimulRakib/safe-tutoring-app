@@ -1,6 +1,7 @@
 import { createClient } from '@/app/utils/supabase/server';
 import { NextResponse } from 'next/server';
 import Groq from 'groq-sdk';
+import logger from '@/app/utils/logger';
 
 // Initialize Groq
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' });
@@ -47,8 +48,6 @@ function safeParse<T>(jsonString: string | null | undefined): T | null {
 
 
 export async function POST(req: Request) {
-import logger from '@/app/utils/logger';
-
   logger.debug('1. Init API Route (Groq Version + SSR)');
 
   try {
@@ -82,7 +81,7 @@ import logger from '@/app/utils/logger';
     if (profData) primaryZone = (profData as any).primary_area || '';
 
     if (!primaryZone) {
-      return NextResponse.json({ matches: [], message: '⚠️ Set Primary Area in Profile first!', debug: debugLogs });
+      return NextResponse.json({ matches: [], message: '⚠️ Set Primary Area in Profile first!' });
     }
 
     const studentZones = [primaryZone.toLowerCase()];
@@ -117,7 +116,6 @@ import logger from '@/app/utils/logger';
       return NextResponse.json({
         matches: [],
         message: `No tutors found in ${primaryZone}.`,
-        debug: debugLogs,
       });
     }
 
