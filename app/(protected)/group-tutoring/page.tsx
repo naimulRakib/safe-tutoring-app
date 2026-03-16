@@ -4,12 +4,25 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/app/utils/supabase/client';
 import { Users, MapPin, Zap, ArrowRight, ShieldCheck, Search, Info } from 'lucide-react';
 
-export default function GroupTutoringOS({ currentUserRole, userId }: { currentUserRole: 'tutor' | 'student', userId: string }) {
+export default function GroupTutoringPage() {
   const [tutorOffers, setTutorOffers] = useState<any[]>([]);
   const [studentRequests, setStudentRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentUserRole, setCurrentUserRole] = useState<'tutor' | 'student'>('student');
+  const [userId, setUserId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<'offers' | 'requests'>(currentUserRole === 'student' ? 'offers' : 'requests');
   const supabase = createClient();
+
+  useEffect(() => {
+    const fetchUser = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        setUserId(user.id);
+        // TODO: fetch user role from profiles table and set currentUserRole
+      }
+    };
+    fetchUser();
+  }, [supabase]);
 
   const fetchChannelData = useCallback(async () => {
     setLoading(true);

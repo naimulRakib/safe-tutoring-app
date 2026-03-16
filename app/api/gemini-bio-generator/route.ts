@@ -1,11 +1,19 @@
 import { NextResponse } from 'next/server';
 import Groq from "groq-sdk";
+import { createClient } from '@/app/utils/supabase/server';
 
 // Initialize Groq
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' });
 
 export async function POST(req: Request) {
   try {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
     const { rawText } = await req.json();
 
     if (!rawText) {

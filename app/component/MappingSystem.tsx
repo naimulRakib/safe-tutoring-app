@@ -4,25 +4,35 @@ import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createClient } from '@/app/utils/supabase/client';
 
-
 import AiSearch from '@/app/component/AiSearch'; 
 
+// Dynamically import the MapDisplay component to reduce initial bundle size
 const MapDisplay = dynamic(() => import('@/app/component/MapDisplay'), { 
   ssr: false,
   loading: () => <div className="h-full w-full bg-[#050505] flex items-center justify-center text-emerald-500 font-mono animate-pulse">Initializing System...</div>
 });
+
+// Define an interface for the user object to improve type safety
+interface User {
+  id: string;
+  lat?: number;
+  latitude?: number;
+  lng?: number;
+  longitude?: number;
+  // Add other user properties as needed
+}
 
 export default function DashboardPage() {
   const supabase = createClient();
   const [role, setRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   
-
+  // State for user's location
   const [userLocation, setUserLocation] = useState<{lat: number, lng: number} | null>(null);
   const [locationStatus, setLocationStatus] = useState<string>('IDLE');
 
- 
-  const [aiResults, setAiResults] = useState<any[] | null>(null);
+  // State for AI search results
+  const [aiResults, setAiResults] = useState<User[] | null>(null);
 
   useEffect(() => {
     async function getUserRole() {
@@ -36,6 +46,7 @@ export default function DashboardPage() {
     getUserRole();
   }, [supabase]);
 
+  // Handler for getting the user's geolocation
   const handleGetLocation = () => {
     if (!navigator.geolocation) return alert("Geolocation not supported");
     setLocationStatus('SCANNING...');
@@ -73,7 +84,7 @@ export default function DashboardPage() {
 
       <div className="flex-1 relative overflow-hidden">
         
-       
+        {/* AI Search component is only shown to students */}
         {isStudent && (
           <AiSearch 
             userLocation={userLocation} 
@@ -107,7 +118,7 @@ export default function DashboardPage() {
         <MapDisplay 
           myRole={role} 
           currentUserLocation={userLocation} 
-          highlightedUsers={aiResults} // <--- Pass the AI results here
+          highlightedUsers={aiResults} // Pass the AI results here
         />
         
       </div>

@@ -108,44 +108,43 @@ A modern, full-stack platform that solves the logistics, trust, and safety crisi
 ```text
 scholar-grid/
 ├── app/                          # ⚡ Core Application Logic (Next.js App Router)
-│   ├── admin/                    # Admin Control Center
+│   ├── (main)/                   # Main application routes
+│   │   ├── dashboard/            # 🎓 Main User Dashboard (Student & Tutor)
+│   │   │   └── page.tsx
+│   │   ├── gps/                  # 📍 Hyper-Local Radar
+│   │   │   └── page.tsx
+│   │   ├── studentprofile/
+│   │   │   └── [id]/page.tsx
+│   │   └── tutorprofile/
+│   │       └── [id]/page.tsx
+│   ├── admin/                    # Admin Control Center routes
 │   │   └── safety/               # 🚨 Safety HQ (Live Panic Feed & Map)
 │   │       ├── page.tsx
-│   │       └── SafetyMap.tsx     # Dynamic Leaflet Map
-│   │
+│   │       └── SafetyMap.tsx     # Co-located component, only used here
 │   ├── auth/                     # 🔐 Authentication Routes
-│   │   ├── callback/             # Supabase Auth Handlers
-│   │   └── login/                # Login Page
-│   │
-│   ├── component/                # 🧩 Reusable UI Components
+│   │   ├── callback/
+│   │   └── login/
+│   ├── layout.tsx                # Root Layout (Global Fonts & CSS)
+│   └── page.tsx                  # Landing Page
+│
+├── components/                   # 🧩 Shared & Reusable Components
+│   ├── features/                 # Components for specific application features
 │   │   ├── chat/                 # Real-time Communication
 │   │   │   ├── ChatWindow.tsx
 │   │   │   ├── Inbox.tsx
 │   │   │   └── AppointmentScheduler.tsx
-│   │   │
-│   │   ├── dashboard/            # Dashboard Widgets
+│   │   ├── dashboard/            # Dashboard-specific components
 │   │   │   ├── ConnectionManager.tsx
 │   │   │   └── StatsCard.tsx
-│   │   │
-│   │   ├── safety/               # Safety Tools
+│   │   ├── safety/               # Safety-related components
 │   │   │   └── PanicButton.tsx
-│   │   │
-│   │   └── VarsityVerifications.tsx # Email / Varsity Verification Logic
-│   │
-│   ├── dashboard/                # 🎓 Main User Dashboard (Student & Tutor)
-│   │   └── page.tsx              # Master Controller Page
-│   │
-│   ├── gps/                      # 📍 Hyper-Local Radar
-│   │   └── page.tsx              # PostGIS Map Interface
-│   │
-│   ├── studentprofile/           # 👤 Student Profiles (Restricted Access)
-│   │   └── [id]/page.tsx         # Ghost ID & Privacy Logic
-│   │
-│   ├── tutorprofile/             # 👨‍🏫 Tutor Profiles (Public)
-│   │   └── [id]/page.tsx
-│   │
-│   ├── layout.tsx                # Root Layout (Global Fonts & CSS)
-│   └── page.tsx                  # Landing Page
+│   │   └── verification/         # User verification components
+│   │       └── VarsityVerifications.tsx
+│   ├── layouts/                  # Reusable layout components
+│   │   └── DashboardLayout.tsx   # Example: Wrapper for user dashboards
+│   └── ui/                       # Primitive, reusable UI components
+│       ├── Button.tsx            # Example
+│       └── Card.tsx              # Example
 │
 ├── public/                       # 🖼️ Static Assets
 │   ├── images/                   # Banners & Screenshots
@@ -156,7 +155,7 @@ scholar-grid/
 │       ├── client.ts             # Client-side Supabase Instance
 │       └── server.ts             # Server-side Supabase Instance
 │
-├── .env.local                    # 🔑 Environment Variables
+├── .env.local                    # 🔑 Environment Variables (Git Ignored)
 ├── next.config.js                # Next.js Configuration
 ├── package.json                  # Dependencies & Scripts
 └── README.md                     # Project Documentation

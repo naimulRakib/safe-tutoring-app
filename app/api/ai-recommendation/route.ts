@@ -2,20 +2,51 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import Groq from "groq-sdk";
+import logger from '@/app/utils/logger';
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY || '' });
 
+// --- Interfaces for Type Safety ---
+interface BasicInfo {
+  full_name?: string;
+}
+
+interface TeachingDetails {
+  subject_pref?: string;
+  salary_min?: number;
+}
+
+interface VarsityInfos {
+  university?: string;
+}
+
+interface Tutor {
+  id: string;
+  basic_info: BasicInfo | string | null;
+  teaching_details: TeachingDetails | string | null;
+  varsity_infos: VarsityInfos | string | null;
+  varsity_verified: string | boolean;
+  primary_area: string;
+  bio: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
 // --- HELPERS ---
 
-const safeParse = (data: any) => {
-  if (!data) return {};
-  if (typeof data === 'object') return data;
-  try { return JSON.parse(data); } catch (e) { return {}; }
+const safeParse = <T>(data: any): T | null => {
+  if (!data) return null;
+  if (typeof data === 'object') return data as T;
+  try {
+    return JSON.parse(data) as T;
+  } catch (e) {
+    return null;
+  }
 };
 
 function getDistKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   if (!lat1 || !lon1 || !lat2 || !lon2) return 999;
-  const R = 6371; 
+  const R = 6371;
   const dLat = (lat2 - lat1) * (Math.PI / 180);
   const dLon = (lon2 - lon1) * (Math.PI / 180);
   const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
@@ -42,6 +73,8 @@ export async function POST(req: Request) {
     );
 
     // 2. FETCH DATA (Fetch up to 30 candidates to feed the AI)
+    // TODO: This fetches tutors without any initial filtering, which can be a performance bottleneck.
+    // Consider adding some basic filtering at the database level.
     const { data: rawTutors, error } = await supabase
       .from('tutors')
       .select(`
@@ -60,37 +93,36 @@ export async function POST(req: Request) {
     if (error) throw error;
 
     // 3. PREPARE DATA FOR AI (The "Context")
-    // We explicitly type this array to fix your red line error.
-    const candidates: any[] = rawTutors.map((t: any) => {
-      const basic = safeParse(t.basic_info);
-      const teach = safeParse(t.teaching_details);
-      const varsity = safeParse(t.varsity_infos);
+    const candidates = (rawTutors as Tutor[]).map((t) => {
+      const basic = safeParse<BasicInfo>(t.basic_info);
+      const teach = safeParse<TeachingDetails>(t.teaching_details);
+      const varsity = safeParse<VarsityInfos>(t.varsity_infos);
       
-      const dist = (studentLocation && t.latitude) 
+      const dist = (studentLocation && t.latitude && t.longitude) 
         ? getDistKm(studentLocation.lat, studentLocation.lng, t.latitude, t.longitude)
         : 0;
 
       // We format this string specifically for the AI to read easily
       return {
         id: t.id,
-        name: basic.full_name || "Tutor",
+        name: basic?.full_name || "Tutor",
         profile_text: `
-          Name: ${basic.full_name || "Tutor"}
-          Uni: ${varsity.university || "Unknown"} (${t.varsity_verified === 'true' ? 'Verified' : 'Unverified'})
-          Subjects: ${teach.subject_pref || "General"}
+          Name: ${basic?.full_name || "Tutor"}
+          Uni: ${varsity?.university || "Unknown"} (${t.varsity_verified === true || t.varsity_verified === 'true' ? 'Verified' : 'Unverified'})
+          Subjects: ${teach?.subject_pref || "General"}
           Location: ${t.primary_area} (${dist}km away)
           Bio: ${t.bio || "No bio"}
-          Salary: ${teach.salary_min || 0}
+          Salary: ${teach?.salary_min || 0}
         `.trim(),
         // Keep raw data for the frontend response
         raw: {
           ...t,
           distance_km: dist,
-          subjects: teach.subject_pref,
-          university: varsity.university,
-          name: basic.full_name,
-          salary_min: teach.salary_min,
-          verified: t.varsity_verified === 'true'
+          subjects: teach?.subject_pref,
+          university: varsity?.university,
+          name: basic?.full_name,
+          salary_min: teach?.salary_min,
+          verified: t.varsity_verified === true || t.varsity_verified === 'true'
         }
       };
     });
@@ -137,7 +169,7 @@ export async function POST(req: Request) {
 
     // 6. HYDRATE RESPONSE
     // Merge the AI's smart reasoning with the full DB data for the UI
-    const finalResults = aiMatches.map((aiMatch: any) => {
+    const finalResults = aiMatches.map((aiMatch: { id: string; score: number; reason: string; }) => {
       const original = candidates.find(c => c.id === aiMatch.id);
       if (!original) return null;
       
@@ -162,7 +194,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ matches: finalResults });
 
   } catch (err: any) {
-    console.error("AI Search Error:", err);
+    logger.error({ err }, "AI Search Error");
     return NextResponse.json({ matches: [], message: "AI overloaded, try again." }, { status: 500 });
   }
 }
