@@ -79,7 +79,8 @@ export default function TuitionStatusPage() {
     };
     
     init();
-  }, [supabase, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   // 2. TOGGLE STATUS (Saves to separate tables)
   const toggleStatus = async () => {

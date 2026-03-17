@@ -22,7 +22,8 @@ export default function GroupTutoringPage() {
       }
     };
     fetchUser();
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fetchChannelData = useCallback(async () => {
     setLoading(true);
@@ -41,7 +42,8 @@ export default function GroupTutoringPage() {
     if (tutors) setTutorOffers(tutors);
     if (students) setStudentRequests(students);
     setLoading(false);
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     fetchChannelData();

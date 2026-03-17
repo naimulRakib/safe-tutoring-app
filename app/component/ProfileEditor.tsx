@@ -64,7 +64,8 @@ export default function ProfileEditor({ onClose, onProfileUpdate, isForced = fal
       } catch (e) { console.error(e); } finally { setLoading(false); }
     }
     loadProfile();
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleUpdateLocation = () => {
     if (!navigator.geolocation) return alert("GPS not supported");
@@ -116,6 +117,7 @@ export default function ProfileEditor({ onClose, onProfileUpdate, isForced = fal
   };
 
   const handleSave = async () => {
+    if (saving) return;
     if (!userId || !formData.username) return alert("Missing Data");
     setSaving(true);
     try {

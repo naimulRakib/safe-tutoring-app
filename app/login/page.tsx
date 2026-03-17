@@ -39,11 +39,13 @@ export default function LoginPage() {
       }
     };
     checkSession();
-  }, [supabase, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   // 2. Handle Login
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
 
     try {
@@ -67,6 +69,7 @@ export default function LoginPage() {
 
   // 3. Demo Mode Logic
   const handleDemoMode = async () => {
+    if (loading) return;
     setLoading(true);
     const randomId = Math.floor(Math.random() * 9999);
     const demoEmail = `judge${randomId}@hackathon.test`;

@@ -153,7 +153,8 @@ export default function DashboardPage() {
       }
 
     } catch (error) { console.error(error); } finally { setLoading(false); }
-  }, [supabase, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
   useEffect(() => { fetchProfile(); }, [fetchProfile]);
 
   // 2. Map Categorization Logic
@@ -170,8 +171,14 @@ export default function DashboardPage() {
       if (newRole === 'tutor') setShowVarsityVerify(true);
       else setTimeout(() => setShowAdvancedEdit(true), 500);
   };
-  const handleLogout = async () => { setLoading(true); await supabase.auth.signOut(); router.replace('/login'); };
+  const handleLogout = async () => {
+    if (loading) return;
+    setLoading(true);
+    await supabase.auth.signOut();
+    router.replace('/login');
+  };
   const handleViewProfile = async (userId: string) => {
+    if (viewingProfile?.loading) return;
     setViewingProfile({ loading: true });
     const tableName = profile?.role === 'student' ? 'tutors' : 'students';
     const { data } = await supabase.from(tableName).select('*, profiles(username)').eq('id', userId).single();
@@ -251,7 +258,7 @@ export default function DashboardPage() {
           <button onClick={() => setShowProposals(!showProposals)} className={`px-3 py-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-2 transition-all ${showProposals ? 'bg-white text-black border-white' : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:bg-zinc-700'}`}><BellRing size={12} className={showProposals ? 'text-black' : 'text-red-400 animate-pulse'} /> REQUESTS</button>
           <button onClick={() => setShowAdvancedEdit(true)} className={`px-3 py-1.5 rounded-lg border text-[10px] font-bold flex items-center gap-2 hover:scale-105 transition-all ${isStudent ? 'bg-emerald-900/30 border-emerald-500/30 text-emerald-400' : 'bg-cyan-900/30 border-cyan-500/30 text-cyan-400'}`}>{isStudent ? <Search size={12} /> : <FileText size={12} />}{isStudent ? 'REQUIREMENTS' : 'DOSSIER / CV'}</button>
           <button onClick={() => setShowInbox(!showInbox)} className={`px-3 py-1.5 rounded-lg border text-[10px] font-bold transition-all flex items-center gap-2 ${showInbox ? 'bg-white text-black border-white' : 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:bg-zinc-700'}`}><Mail size={12} /> INBOX</button>
-          <button onClick={handleLogout} className="px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-[10px] font-bold text-red-400 hover:bg-red-500/20 transition-all"><LogOut size={12} /></button>
+          <button onClick={handleLogout} disabled={loading} className="px-3 py-1.5 rounded-lg border border-red-500/30 bg-red-500/10 text-[10px] font-bold text-red-400 hover:bg-red-500/20 disabled:opacity-50 transition-all"><LogOut size={12} /></button>
         </div>
       </header>
 

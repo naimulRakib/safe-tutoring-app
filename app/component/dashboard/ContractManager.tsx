@@ -45,7 +45,8 @@ export default function ContractManager({ tutorId }: { tutorId: string }) {
     };
 
     if(tutorId) fetchContracts();
-  }, [tutorId, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tutorId]);
 
   // --- ACTIONS ---
   const handleUpdateStatus = async (contractId: string, newStatus: 'active' | 'rejected') => {

@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import { createClient } from '@/app/utils/supabase/client';
-import { CalendarClock, CheckCircle2, XCircle, Clock, MapPin, ArrowLeft, Loader2, Send, Navigation, AlertTriangle } from 'lucide-react';
+import { CalendarClock, CheckCircle2, XCircle, Clock, MapPin, ArrowLeft, Loader2, Send, Navigation, AlertTriangle, UserCheck } from 'lucide-react';
 
 interface SchedulerProps {
   applicationId: string;
@@ -19,11 +19,18 @@ export default function AppointmentScheduler({ applicationId, userId, myRole, on
 
   // 1. REAL-TIME SYNC
   useEffect(() => {
-    const fetch = async () => {
-      const { data } = await supabase.from('appointments').select('*').eq('application_id', applicationId).single();
-      
-      if (data) {
-        setAppt(data);
+    const fetchAppt = async () => {
+      // Fetch the latest appointment for this application (prefer non-cancelled)
+      const { data: rows } = await supabase
+        .from('appointments')
+        .select('*')
+        .eq('application_id', applicationId)
+        .order('created_at', { ascending: false });
+
+      if (rows && rows.length > 0) {
+        // Prefer non-cancelled, otherwise use latest
+        const active = rows.find((r: any) => r.status !== 'cancelled') || rows[0];
+        setAppt(active);
       } else {
         const { data: n } = await supabase
           .from('appointments')
@@ -33,7 +40,7 @@ export default function AppointmentScheduler({ applicationId, userId, myRole, on
         setAppt(n);
       }
     };
-    fetch();
+    fetchAppt();
 
     const channel = supabase.channel(`appt-${applicationId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments', filter: `application_id=eq.${applicationId}` }, 
@@ -43,7 +50,8 @@ export default function AppointmentScheduler({ applicationId, userId, myRole, on
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [applicationId, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicationId]);
 
   const handlePropose = async () => {
     if (!dateInput) return;
@@ -131,12 +139,31 @@ export default function AppointmentScheduler({ applicationId, userId, myRole, on
           <ArrowLeft size={16} />
         </button>
         <span className="font-bold text-xs tracking-wider uppercase text-emerald-100">
-          {appt.status === 'confirmed' ? 'Location Exchange' : 'Set Appointment'}
+          {appt.status === 'hired' ? 'Hired' : appt.status === 'confirmed' ? 'Location Exchange' : 'Set Appointment'}
         </span>
       </div>
 
       <div className="p-4 flex-1 overflow-y-auto">
-        
+
+        {/* === STATE: HIRED === */}
+        {appt.status === 'hired' && (
+          <div className="bg-blue-900/20 border border-blue-500/40 p-6 rounded-xl text-center space-y-3 animate-in zoom-in">
+            <UserCheck className="w-10 h-10 text-blue-400 mx-auto" />
+            <h3 className="text-blue-400 font-black text-lg">HIRED</h3>
+            <p className="text-[11px] text-blue-200/80">
+              This tutor has been hired for this job. The schedule and chat remain available.
+            </p>
+            {appt.proposed_date && (
+              <div className="bg-black/30 rounded-lg p-2 mt-2">
+                <p className="text-[10px] text-gray-400 uppercase font-bold mb-1">Scheduled Time</p>
+                <p className="text-white text-xs font-mono">
+                  {new Date(appt.proposed_date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* === STATE: CANCELLED === */}
         {appt.status === 'cancelled' && (
           <div className="bg-red-500/10 border border-red-500/30 p-4 rounded-xl text-center">
@@ -187,6 +214,15 @@ export default function AppointmentScheduler({ applicationId, userId, myRole, on
               )}
             </div>
             <button onClick={handleCancel} className="w-full text-center text-[10px] text-red-400 hover:text-red-300 mt-4 underline decoration-red-900">Cancel Appointment</button>
+
+            {/* CTA: hint to finalize hiring */}
+            <div className="bg-blue-900/10 border border-blue-500/20 p-3 rounded-xl text-center mt-3">
+              <p className="text-[10px] text-blue-300">
+                {myRole === 'student'
+                  ? 'Schedule confirmed! You can now hire this tutor from your Job Post.'
+                  : 'Schedule confirmed! The student can now finalize hiring.'}
+              </p>
+            </div>
           </div>
         )}
 

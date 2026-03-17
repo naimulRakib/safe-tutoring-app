@@ -32,12 +32,15 @@ export default function UpcomingAppointments({ userId, onOpenChat }: UpcomingPro
           )
         `)
         .eq('status', 'confirmed')
-        // Filter out completed ones if you want, or keep them for history
-        .neq('session_status', 'completed') 
+        .neq('session_status', 'completed')
         .order('proposed_date', { ascending: true });
 
+      // Filter to only show appointments where user is sender or receiver
       if (data) {
-        setAppointments(data);
+        const filtered = data.filter((appt: any) =>
+          appt.application?.sender_id === userId || appt.application?.receiver_id === userId
+        );
+        setAppointments(filtered);
       }
       setLoading(false);
     };
@@ -51,7 +54,8 @@ export default function UpcomingAppointments({ userId, onOpenChat }: UpcomingPro
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [userId, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   if (loading) return <div className="p-8 text-center"><Loader2 className="animate-spin mx-auto"/></div>;
 

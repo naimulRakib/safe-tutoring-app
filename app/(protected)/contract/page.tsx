@@ -39,9 +39,11 @@ export default function ContractPage() {
       setLoading(false);
     };
     init();
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleUpdate = async (contractId: string, updates: any) => {
+    if (loading) return;
     setLoading(true);
     const { error } = await supabase
       .from('contracts')
@@ -144,9 +146,10 @@ export default function ContractPage() {
                         </div>
                         {editId === c.id ? (
                           <div className="flex gap-2">
-                            <button 
+                            <button
                               onClick={() => handleUpdate(c.id, { monthly_fee: newFee || c.monthly_fee, days_per_week: newDays || c.days_per_week })}
-                              className="flex-1 bg-white text-black font-bold py-3 rounded-2xl text-xs"
+                              disabled={loading}
+                              className="flex-1 bg-white text-black font-bold py-3 rounded-2xl text-xs disabled:opacity-50"
                             >
                               SEND COUNTER-OFFER
                             </button>
@@ -156,9 +159,10 @@ export default function ContractPage() {
                           </div>
                         ) : (
                           <div className="flex gap-2">
-                            <button 
+                            <button
                               onClick={() => handleUpdate(c.id, { status: 'active' })}
-                              className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2"
+                              disabled={loading}
+                              className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-2xl text-xs flex items-center justify-center gap-2 disabled:opacity-50"
                             >
                               <Check size={16} /> ACCEPT TERMS
                             </button>

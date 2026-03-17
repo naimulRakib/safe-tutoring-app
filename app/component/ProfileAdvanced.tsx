@@ -111,7 +111,8 @@ export default function ProfileAdvanced({ onClose, role: propRole }: ProfileAdva
       }
     }
     loadData();
-  }, [supabase, propRole]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [propRole]);
 
   // --- HELPERS ---
   const addOptionalArea = (e: React.ChangeEvent<HTMLSelectElement>) => {

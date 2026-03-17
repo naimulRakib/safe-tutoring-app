@@ -9,8 +9,9 @@ import 'leaflet-defaulticon-compatibility/dist/leaflet-defaulticon-compatibility
 import { createClient } from '@/app/utils/supabase/client';
 
 // --- IMPORTS FROM COMPONENTS ---
-import { tutorIcon, studentIcon, verifiedTutorIcon, calculateDistributedPoints } from './map/MapUtils';
+import { tutorIcon, studentIcon, verifiedTutorIcon, jobIcon, calculateDistributedPoints } from './map/MapUtils';
 import RadarSidebar from './map/RadarSide';// Ensure this path is correct
+import { ZONE_CENTROIDS } from '@/app/lib/dhaka-areas';
 
 const TILE_URL = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png";
 
@@ -45,7 +46,8 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => { if(data.user) setSessionUserId(data.user.id); });
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 👇👇👇 SYNC WITH PARENT (DASHBOARD) 👇👇👇
   // If Dashboard sends strictly filtered users, use them immediately
@@ -92,20 +94,30 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
 
       } else {
         // --- TUTOR SEARCHING FOR STUDENTS ---
+        // get_smart_matches_for_tutor needs real coordinates.
+        // If GPS hasn't been acquired yet (0,0), read the tutor's saved coordinates
+        // from the tutors table, then fall back to Dhaka centre.
         let scanLat = lat;
         let scanLng = lng;
-        
-        // Auto-start Fallback logic for Tutors
-        if (lat === 0 && lng === 0) {
-           const { data: t } = await supabase.from('tutors').select('latitude, longitude').eq('id', sessionUserId).single();
-           if (t?.latitude) { scanLat = t.latitude; scanLng = t.longitude; }
-           else { scanLat = 23.8103; scanLng = 90.4125; } 
+        if (!scanLat || !scanLng || (scanLat === 0 && scanLng === 0)) {
+          const { data: tutorRow } = await supabase
+            .from('tutors')
+            .select('latitude, longitude')
+            .eq('id', sessionUserId)
+            .single();
+          if (tutorRow?.latitude && tutorRow?.longitude) {
+            scanLat = tutorRow.latitude;
+            scanLng = tutorRow.longitude;
+          } else {
+            scanLat = 23.8103; // Dhaka centre fallback
+            scanLng = 90.4125;
+          }
         }
 
         const { data: students } = await supabase.rpc('get_smart_matches_for_tutor', {
           input_tutor_id: sessionUserId,
           input_lat: scanLat,
-          input_lng: scanLng
+          input_lng: scanLng,
         });
         if (students) data = students;
       }
@@ -118,10 +130,11 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
         if (!userLoc && validGPS) setMapCenter([validGPS.lat, validGPS.lng]);
       }
     } catch (err) { console.error("Radar Error:", err); }
-  }, [myRole, sessionUserId, supabase, userLoc, highlightedUsers]); // Added highlightedUsers to dependency
+  }, [myRole, sessionUserId, userLoc, highlightedUsers]); // Added highlightedUsers to dependency
 
-  // --- 2. AUTO START ---
-  // (Optional: You can add an useEffect here to call syncRadar on mount if userLoc is known)
+  // --- 2. MANUAL START: Tutors must click "SCAN LOCAL AREA" to start radar ---
+  // Auto-start removed - users must manually interact with the button
+  // This ensures proper UX flow and GPS permission handling
 
   // --- 3. FILTERING & COLLISION LOGIC ---
   const { displayMarkers, primaryList, optionalList } = useMemo(() => {
@@ -147,14 +160,20 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
         return { displayMarkers: [], primaryList: filtered, optionalList: [] };
     }
 
-    // C. Map Logic (Only Valid GPS)
-    const mappable = filtered.filter(u => (u.lat || u.latitude) && (u.lng || u.longitude));
+    // C. Map Logic — GPS coords or zone centroid fallback for job markers
+    const mappable = filtered.filter(u => {
+      if ((u.lat || u.latitude) && (u.lng || u.longitude)) return true;
+      if (u.is_job && u.primary_area && ZONE_CENTROIDS[u.primary_area]) return true;
+      return false;
+    });
     const groups: Record<string, any[]> = {};
     const finalMarkers: any[] = [];
 
     mappable.forEach(u => {
-      const lat = u.lat || u.latitude;
-      const lng = u.lng || u.longitude;
+      const centroid = u.is_job ? ZONE_CENTROIDS[u.primary_area] : undefined;
+      const lat = u.lat || u.latitude || centroid?.lat;
+      const lng = u.lng || u.longitude || centroid?.lng;
+      if (!lat || !lng) return;
       const key = `${lat}-${lng}`;
       if (!groups[key]) groups[key] = [];
       groups[key].push({ ...u, lat, lng });
@@ -229,10 +248,11 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
           )}
 
           {displayMarkers.map((u) => {
-            // Icon Selection
+            // Job posts get a gold icon; tutors get violet/red; students get green
             let markerIcon;
-            if (myRole === 'student') markerIcon = u.varsity_verified ? verifiedTutorIcon : tutorIcon;
-            else markerIcon = studentIcon; 
+            if (u.is_job)                  markerIcon = jobIcon;
+            else if (myRole === 'student') markerIcon = u.varsity_verified ? verifiedTutorIcon : tutorIcon;
+            else                           markerIcon = studentIcon;
 
             return (
               <Marker key={u.id} position={[u.displayLat, u.displayLng]} icon={markerIcon}>
@@ -249,10 +269,20 @@ const MapDisplay: FC<MapDisplayProps> = ({ myRole, highlightedUsers, onLocationF
                   ) : (
                     <div className="w-[150px] font-sans">
                        <div className="font-bold text-xs flex items-center gap-1 text-emerald-800">
-                          <BookOpen size={12}/> {u.name}
+                          <BookOpen size={12}/> {(() => {
+                            const basic = typeof u.basic_info === 'string' ? JSON.parse(u.basic_info || '{}') : (u.basic_info || {});
+                            return basic.class_level ? `Student (${basic.class_level})` : 'Student';
+                          })()}
                        </div>
                        <div className="mt-1 text-[10px] font-bold text-gray-800 flex items-center gap-1">
-                          <Banknote size={10} /> Budget: ৳{u.budget}
+                          <Banknote size={10} /> Budget: {(() => {
+                            const tuition = typeof u.tuition_details === 'string' ? JSON.parse(u.tuition_details || '{}') : (u.tuition_details || {});
+                            const min = tuition.salary_min || 0;
+                            const max = tuition.salary_max || 0;
+                            if (max > 0) return `৳${max}`;
+                            if (min > 0) return `৳${min}+`;
+                            return 'Flexible';
+                          })()}
                        </div>
                     </div>
                   )}

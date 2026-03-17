@@ -46,7 +46,8 @@ export default function OnboardingPage() {
       }
     }
     checkProfile()
-  }, [supabase, router])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router])
 
   // --- HANDLERS ---
 
@@ -74,6 +75,7 @@ export default function OnboardingPage() {
   }
 
   const handleSubmit = async () => {
+    if (loading) return;
     if (!username || !role || !location) return
     setLoading(true)
 

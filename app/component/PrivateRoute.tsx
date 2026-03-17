@@ -45,7 +45,8 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ children }) => {
     });
 
     return () => subscription.unsubscribe();
-  }, [supabase, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   // --- LOADING STATE (Your beautiful UI) ---
   if (loading) {

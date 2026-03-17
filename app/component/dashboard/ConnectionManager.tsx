@@ -16,6 +16,7 @@ export default function ConnectionManager({ userId, onChatStart }: ConnectionMan
   const supabase = createClient();
   const [applications, setApplications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [tab, setTab] = useState<'pending' | 'accepted'>('pending');
 
   // 1. Fetch All Applications (Pending & Accepted)
@@ -37,27 +38,34 @@ export default function ConnectionManager({ userId, onChatStart }: ConnectionMan
       setLoading(false);
     };
     fetchData();
-  }, [userId, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   // 2. Handle Accept
   const handleAccept = async (app: any) => {
+    if (submitting) return;
+    setSubmitting(true);
     // Optimistic Update (Instant UI change)
     setApplications(prev => prev.map(p => p.id === app.id ? { ...p, status: 'accepted' } : p));
 
     // DB Update
     await supabase.from('applications').update({ status: 'accepted' }).eq('id', app.id);
-    
+
     // Create Appointment Row if missing
     const { data: existing } = await supabase.from('appointments').select('id').eq('application_id', app.id).maybeSingle();
     if (!existing) {
       await supabase.from('appointments').insert({ application_id: app.id, status: 'negotiating' });
     }
+    setSubmitting(false);
   };
 
   // 3. Handle Reject
   const handleReject = async (id: string) => {
+    if (submitting) return;
+    setSubmitting(true);
     setApplications(prev => prev.filter(p => p.id !== id));
     await supabase.from('applications').update({ status: 'rejected' }).eq('id', id);
+    setSubmitting(false);
   };
 
   // Filter lists based on state
@@ -124,13 +132,14 @@ export default function ConnectionManager({ userId, onChatStart }: ConnectionMan
               </div>
               
               <div className="flex gap-3 pl-4">
-                <button 
-                  onClick={() => handleAccept(prop)} 
-                  className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-black py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/10 active:scale-95"
+                <button
+                  onClick={() => handleAccept(prop)}
+                  disabled={submitting}
+                  className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-black py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/10 active:scale-95 disabled:opacity-50"
                 >
                   <Check size={14} strokeWidth={4}/> Establish Link
                 </button>
-                <button onClick={() => handleReject(prop.id)} className="px-4 border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white rounded-xl transition-all">
+                <button onClick={() => handleReject(prop.id)} disabled={submitting} className="px-4 border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 hover:text-white rounded-xl transition-all disabled:opacity-50">
                   <X size={16}/>
                 </button>
               </div>

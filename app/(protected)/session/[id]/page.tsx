@@ -43,8 +43,20 @@ export default function LiveSessionPage() {
 
       setSession(appt);
 
-      if (appt.application.sender_id === user.id) setRole('student'); 
-      else setRole('tutor'); 
+      // Determine role from profiles (not sender/receiver — bridge apps may have inverted roles)
+      const { data: profileData } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+      const userRole = profileData?.role;
+      if (userRole === 'student' || userRole === 'tutor') {
+        setRole(userRole);
+      } else if (appt.application.sender_id === user.id) {
+        setRole('student'); // fallback
+      } else {
+        setRole('tutor');
+      }
     };
     
     init();
@@ -64,7 +76,8 @@ export default function LiveSessionPage() {
       });
 
     return () => { supabase.removeChannel(channel); };
-  }, [id, supabase, router]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, router]);
 
   // 2. LIVE TIMER
   useEffect(() => {
@@ -72,7 +85,7 @@ export default function LiveSessionPage() {
       const interval = setInterval(() => {
         const start = new Date(session.started_at).getTime();
         const now = new Date().getTime();
-        const duration = 5 * 1000; // Testing: 5 Seconds
+        const duration = 60 * 60 * 1000; // 1 hour default session
         const end = start + duration;
         const diff = end - now;
 
@@ -92,6 +105,7 @@ export default function LiveSessionPage() {
   // --- ACTIONS ---
 
   const handleSendStartOTP = async () => {
+    if (loading) return;
     setLoading(true);
     const code = Math.floor(1000 + Math.random() * 9000).toString();
     setSession((prev: any) => ({ ...prev, start_otp: code }));
@@ -100,6 +114,7 @@ export default function LiveSessionPage() {
   };
 
   const handleSendEndOTP = async () => {
+    if (loading) return;
     setLoading(true);
     const code = Math.floor(1000 + Math.random() * 9000).toString();
     setSession((prev: any) => ({ ...prev, end_otp: code }));
@@ -113,6 +128,7 @@ export default function LiveSessionPage() {
       setErrorMsg("❌ Incorrect Code!");
       return;
     }
+    if (loading) return;
     setLoading(true);
     const now = new Date().toISOString();
     setSession((prev: any) => ({ ...prev, session_status: 'ongoing', started_at: now, payment_status: 'escrow_locked' }));
@@ -126,22 +142,34 @@ export default function LiveSessionPage() {
       setErrorMsg("❌ Incorrect End Code!");
       return;
     }
+    if (loading) return;
     setLoading(true);
-    setSession((prev: any) => ({ ...prev, session_status: 'completed', ended_at: new Date().toISOString(), payment_status: 'paid' }));
-    await supabase.from('appointments').update({ session_status: 'completed', ended_at: new Date().toISOString(), payment_status: 'paid' }).eq('id', id);
+    const endTime = new Date().toISOString();
+    setSession((prev: any) => ({ ...prev, session_status: 'completed', ended_at: endTime, payment_status: 'paid', is_verified_onsite: true }));
+    await supabase.from('appointments').update({
+      session_status: 'completed',
+      ended_at: endTime,
+      payment_status: 'paid',
+      is_verified_onsite: true,
+      verified_at: endTime,
+    }).eq('id', id);
     setLoading(false);
   };
 
   const handleReport = async () => {
+    if (loading) return;
     const reason = prompt("Report Reason:");
     if (!reason) return;
+    setLoading(true);
     setSession((prev: any) => ({ ...prev, session_status: 'disputed' }));
     await supabase.from('reports').insert({ appointment_id: id, reported_user_id: session.application.receiver_id, reason: reason });
     await supabase.from('appointments').update({ session_status: 'disputed' }).eq('id', id);
+    setLoading(false);
     router.push('/dashboard');
   };
 
   const handleRetry = async () => {
+    if (loading) return;
     if (!confirm("Resume verification?")) return;
     setLoading(true);
     const fallbackStatus = session.started_at ? 'ongoing' : 'confirmed';

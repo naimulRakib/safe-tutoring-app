@@ -4,10 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createClient } from '@/app/utils/supabase/client';
-import { 
-  Map, ShieldAlert, LayoutDashboard, Siren, MonitorPlay, LogOut, 
-  User, Bell, Activity, GraduationCap, ChevronRight, BookOpen, 
-  Loader2, Wallet
+import {
+  Map, ShieldAlert, LayoutDashboard, Siren, MonitorPlay, LogOut,
+  User, Bell, Activity, GraduationCap, ChevronRight, BookOpen,
+  Loader2, Wallet, Briefcase, FileText, MessageSquare, Radar
 } from 'lucide-react';
 
 // --- DASHBOARD PAGE ---
@@ -70,7 +70,8 @@ export default function DashboardHome() {
     };
 
     init();
-  }, [router, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -146,13 +147,11 @@ export default function DashboardHome() {
             <span className="text-sm text-yellow-500 mb-2 font-bold">Needs Action</span>
           </div>
           <div className="mt-4">
-             {/* If Tutor -> Go to Tutor Dashboard (which has the Proposal Manager) */}
-             {/* If Student -> Go to Student Dashboard or generic Contract page */}
-             <Link 
-               href={isTutor ? "/auth/dashboard" : "/contract"} 
+             <Link
+               href="/dashboard/requests"
                className="text-xs border border-zinc-700 text-zinc-300 px-5 py-2.5 rounded-xl font-bold uppercase tracking-wider hover:bg-zinc-800 hover:text-white transition-colors"
              >
-              View Inbox
+              View Requests
             </Link>
           </div>
         </div>
@@ -273,6 +272,72 @@ export default function DashboardHome() {
                 <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">Manage Revenue</p>
               </div>
           </Link>
+        
+
+        {/* Job Board — role-aware card */}
+        {isTutor ? (
+          <Link
+            href="/jobs/feed"
+            className="md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-3xl p-6 hover:border-emerald-500/50 transition-all group flex flex-col justify-between h-40"
+          >
+            <Briefcase size={24} className="text-emerald-400 group-hover:scale-110 transition-transform" />
+            <div>
+              <h3 className="font-bold text-white">Job Board</h3>
+              <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">Browse Student Jobs</p>
+            </div>
+          </Link>
+        ) : (
+          <Link
+            href="/jobs/post"
+            className="md:col-span-1 bg-zinc-900 border border-cyan-500/20 rounded-3xl p-6 hover:border-cyan-500/50 transition-all group flex flex-col justify-between h-40"
+          >
+            <Briefcase size={24} className="text-cyan-400 group-hover:scale-110 transition-transform" />
+            <div>
+              <h3 className="font-bold text-white">Post a Job</h3>
+              <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">Hire a Tutor</p>
+            </div>
+          </Link>
+        )}
+
+        {/* My Job Posts — student only */}
+        {!isTutor && (
+          <Link
+            href="/jobs/my"
+            className="md:col-span-1 bg-zinc-900 border border-cyan-500/20 rounded-3xl p-6 hover:border-cyan-500/50 transition-all group flex flex-col justify-between h-40"
+          >
+            <FileText size={24} className="text-cyan-400 group-hover:scale-110 transition-transform" />
+            <div>
+              <h3 className="font-bold text-white">My Job Posts</h3>
+              <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">View Applications & Hire</p>
+            </div>
+          </Link>
+        )}
+
+        {/* Radar — tutor only */}
+        {isTutor && (
+          <Link
+            href="/radar?view=jobs"
+            className="md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-3xl p-6 hover:border-emerald-500/50 transition-all group flex flex-col justify-between h-40"
+          >
+            <Radar size={24} className="text-emerald-400 group-hover:scale-110 transition-transform" />
+            <div>
+              <h3 className="font-bold text-white">Job Radar</h3>
+              <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">Nearby Requests</p>
+            </div>
+          </Link>
+        )}
+
+        {/* Inbox / Chat */}
+        <Link
+          href="/dashboard/inbox"
+          className="md:col-span-1 bg-zinc-900 border border-zinc-800 rounded-3xl p-6 hover:border-violet-500/50 transition-all group flex flex-col justify-between h-40"
+        >
+          <MessageSquare size={24} className="text-violet-400 group-hover:scale-110 transition-transform" />
+          <div>
+            <h3 className="font-bold text-white">Messages</h3>
+            <p className="text-[10px] text-zinc-500 mt-1 uppercase tracking-wider">Chat & Schedule</p>
+          </div>
+        </Link>
         
 
 

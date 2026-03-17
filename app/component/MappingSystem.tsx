@@ -44,7 +44,8 @@ export default function DashboardPage() {
       setLoading(false);
     }
     getUserRole();
-  }, [supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Handler for getting the user's geolocation
   const handleGetLocation = () => {

@@ -7,11 +7,12 @@ import Link from 'next/link';
 
 interface InboxProps {
   currentUserId: string;
-  onSelectUser: (user: { id: string, name: string }) => void;
+  onSelectUser: (user: { id: string, name: string, applicationId?: string }) => void;
   onClose: () => void;
+  isFullPage?: boolean;
 }
 
-export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxProps) {
+export default function Inbox({ currentUserId, onSelectUser, onClose, isFullPage = false }: InboxProps) {
   const supabase = createClient();
   const [conversations, setConversations] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,12 +59,12 @@ export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxPro
 
         // 3. CHECK APPLICATION STATUS & ROLE for all these users
         if (userIdsToCheck.length > 0) {
-          // A. Check Applications (Is it accepted?)
+          // A. Check Applications (Is it accepted? + grab the application ID)
           const { data: apps } = await supabase
             .from('applications')
-            .select('sender_id, receiver_id, status')
+            .select('id, sender_id, receiver_id, status')
             .or(`sender_id.in.(${userIdsToCheck.join(',')}),receiver_id.in.(${userIdsToCheck.join(',')})`)
-            .eq('status', 'accepted'); // Only care about accepted ones
+            .in('status', ['accepted', 'hired']); // Include hired so chat still works post-hire
 
           // B. Check Roles (Is it a student?)
           const { data: profiles } = await supabase
@@ -74,10 +75,10 @@ export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxPro
           // C. Merge Data back into map
           userIdsToCheck.forEach(uid => {
             const conversation = uniqueUsersMap.get(uid);
-            
-            // Check if ANY app exists where this user is involved with ME and is ACCEPTED
-            const isAccepted = apps?.some(a => 
-              (a.sender_id === uid && a.receiver_id === currentUserId) || 
+
+            // Find the most relevant app: prefer 'accepted', fall back to 'hired'
+            const acceptedApp = apps?.find(a =>
+              (a.sender_id === uid && a.receiver_id === currentUserId) ||
               (a.sender_id === currentUserId && a.receiver_id === uid)
             );
 
@@ -85,7 +86,8 @@ export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxPro
             const profile = profiles?.find(p => p.id === uid);
 
             if (conversation) {
-              conversation.hasAcceptedApp = !!isAccepted;
+              conversation.hasAcceptedApp = !!acceptedApp;
+              conversation.applicationId = acceptedApp?.id ?? null;
               conversation.role = profile?.role || 'user';
               uniqueUsersMap.set(uid, conversation);
             }
@@ -102,19 +104,28 @@ export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxPro
     }
 
     fetchInbox();
-  }, [currentUserId, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUserId]);
 
   return (
-    <div className="absolute top-20 right-4 z-[450] w-96 max-h-[70vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-right-10 fade-in font-sans">
-      
+    <div className={isFullPage
+      ? "w-full bg-transparent border-0 rounded-none overflow-hidden flex flex-col font-sans"
+      : "absolute top-20 right-4 z-[450] w-96 max-h-[70vh] bg-zinc-950 border border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-right-10 fade-in font-sans"
+    }>
+
       {/* Header */}
-      <div className="p-4 border-b border-zinc-800 bg-zinc-900/50 backdrop-blur-md flex justify-between items-center">
+      <div className={isFullPage
+        ? "p-4 border-b border-white/10 bg-black/60 backdrop-blur-md flex justify-between items-center mb-4"
+        : "p-4 border-b border-zinc-800 bg-zinc-900/50 backdrop-blur-md flex justify-between items-center"
+      }>
         <div>
-          <h3 className="font-black text-white tracking-widest text-xs uppercase flex items-center gap-2">
-            <MessageSquare size={14} className="text-emerald-500" /> Secure Inbox
+          <h3 className={`font-black tracking-widest text-xs uppercase flex items-center gap-2 ${isFullPage ? 'text-emerald-400' : 'text-white'}`}>
+            <MessageSquare size={14} className="text-emerald-500" /> {isFullPage ? 'Conversations' : 'Secure Inbox'}
           </h3>
         </div>
-        <button onClick={onClose} className="text-zinc-500 hover:text-white transition-colors">✕</button>
+        {!isFullPage && (
+          <button onClick={onClose} className="text-zinc-500 hover:text-white transition-colors">✕</button>
+        )}
       </div>
 
       {/* List */}
@@ -139,8 +150,8 @@ export default function Inbox({ currentUserId, onSelectUser, onClose }: InboxPro
                    <div className="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-400 border border-zinc-700">
                       <UserCircle2 size={20} />
                    </div>
-                   <div 
-                     onClick={() => onSelectUser({ id: chat.id, name: chat.name })}
+                   <div
+                     onClick={() => onSelectUser({ id: chat.id, name: chat.name, applicationId: chat.applicationId })}
                      className="cursor-pointer"
                    >
                       <div className="flex items-center gap-2">

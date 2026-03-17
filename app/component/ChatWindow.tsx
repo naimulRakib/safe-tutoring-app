@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { createClient } from '@/app/utils/supabase/client';
-import { CalendarClock, MessageSquare, X, Lock, CheckCircle2, AlertCircle, Loader2, Zap } from 'lucide-react'; 
+import { CalendarClock, MessageSquare, X, Lock, CheckCircle2, AlertCircle, Loader2, Zap, UserCircle2, UserCheck, XCircle } from 'lucide-react';
 import AppointmentScheduler from './chat/AppointmentScheduler';
+import { cancelDealAction } from '@/app/actions/cancelDealAction';
 
 interface ChatWindowProps {
   currentUserId: string;
@@ -19,13 +20,15 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
   
   const [messages, setMessages] = useState<any[]>([]);
   const [newMessage, setNewMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [viewMode, setViewMode] = useState<'CHAT' | 'SCHEDULE'>('CHAT');
   
   // State
   const [activeAppId, setActiveAppId] = useState<string | null>(propAppId || null);
   const [activeRole, setActiveRole] = useState<string | null>(propRole || null);
   const [appStatus, setAppStatus] = useState<string | null>(null);
-  const [apptStatus, setApptStatus] = useState<'none' | 'negotiating' | 'confirmed' | 'cancelled'>('none');
+  const [apptStatus, setApptStatus] = useState<'none' | 'negotiating' | 'confirmed' | 'cancelled' | 'hired'>('none');
   const [loadingContext, setLoadingContext] = useState(true);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -65,16 +68,19 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
 
       // C. CHECK FOR EXISTING APPOINTMENT (CRITICAL FOR PERSISTENCE)
       if (finalAppId) {
-        const { data: existingAppt } = await supabase
+        const { data: rows } = await supabase
           .from('appointments')
           .select('status')
           .eq('application_id', finalAppId)
-          .neq('status', 'cancelled') // Ignore cancelled ones so we can make new ones
-          .maybeSingle();
-        
-        if (existingAppt) {
-          console.log("✅ Restored Appointment Status:", existingAppt.status);
-          setApptStatus(existingAppt.status); // <--- Restores the button state
+          .order('created_at', { ascending: false });
+
+        if (rows && rows.length > 0) {
+          // Prefer non-cancelled, otherwise use latest
+          const active = rows.find((r: any) => r.status !== 'cancelled');
+          if (active) {
+            console.log("✅ Restored Appointment Status:", active.status);
+            setApptStatus(active.status);
+          }
         }
       }
 
@@ -86,7 +92,8 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
     };
 
     initChat();
-  }, [currentUserId, recipientId, propAppId, propRole, supabase]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUserId, recipientId, propAppId, propRole]);
 
   // 2. REAL-TIME LISTENERS
   useEffect(() => {
@@ -128,16 +135,32 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
       supabase.removeChannel(msgChannel);
       if (apptChannel) supabase.removeChannel(apptChannel);
     };
-  }, [currentUserId, recipientId, supabase, activeAppId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUserId, recipientId, activeAppId]);
 
   useEffect(() => { 
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; 
   }, [messages, viewMode]);
 
   const handleSend = async () => {
-    if (!newMessage.trim()) return;
+    if (!newMessage.trim() || sending) return;
+    setSending(true);
     const text = newMessage; setNewMessage('');
     await supabase.from('messages').insert({ sender_id: currentUserId, receiver_id: recipientId, content: text });
+    setSending(false);
+  };
+
+  const handleCancelDeal = async () => {
+    if (cancelling) return;
+    if (!confirm('Cancel this contact? This will end all negotiations and cannot be undone.')) return;
+    setCancelling(true);
+    try {
+      await cancelDealAction(activeAppId!);
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Failed to cancel deal');
+      setCancelling(false);
+    }
   };
 
   // Helper: Should we show the schedule button?
@@ -147,8 +170,9 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
   const getScheduleButtonStyle = () => {
     if (viewMode === 'SCHEDULE') return 'text-emerald-400 bg-white/10 ring-1 ring-emerald-500';
     switch (apptStatus) {
+      case 'hired': return 'text-blue-400 bg-blue-500/10 border border-blue-500/30';
       case 'confirmed': return 'text-black bg-emerald-500 hover:bg-emerald-400 animate-pulse';
-      case 'negotiating': return 'text-yellow-400 bg-yellow-400/10 border border-yellow-400/50 animate-pulse'; // Added animation for visibility
+      case 'negotiating': return 'text-yellow-400 bg-yellow-400/10 border border-yellow-400/50 animate-pulse';
       default: return 'text-gray-400 hover:text-white hover:bg-white/10';
     }
   };
@@ -164,6 +188,7 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
              <span className="text-[9px] text-gray-500 animate-pulse">Syncing...</span>
           ) : (
              <>
+               {apptStatus === 'hired' && <span className="text-[9px] text-blue-400 font-bold font-mono uppercase flex items-center gap-1"><UserCheck size={10}/> HIRED</span>}
                {apptStatus === 'confirmed' && <span className="text-[9px] text-emerald-400 font-bold font-mono uppercase flex items-center gap-1"><CheckCircle2 size={10}/> APPOINTMENT SET</span>}
                {apptStatus === 'negotiating' && <span className="text-[9px] text-yellow-400 font-bold font-mono uppercase flex items-center gap-1"><Zap size={10}/> NEGOTIATING...</span>}
              </>
@@ -171,11 +196,45 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
         </div>
         
         <div className="flex items-center gap-2">
+          {/* Profile button — tutors can view student profile (access gated by StudentProfilePage) */}
+          {!loadingContext && activeRole === 'tutor' && (
+            <a
+              href={`/studentprofile/${recipientId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 text-zinc-400 hover:text-cyan-400 hover:bg-cyan-500/10 rounded-lg transition-colors"
+              title="View Student Profile"
+            >
+              <UserCircle2 size={16} />
+            </a>
+          )}
+          {/* Profile button — students can view tutor profile during negotiation */}
+          {!loadingContext && activeRole === 'student' && (
+            <a
+              href={`/tutorprofile/${recipientId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 text-zinc-400 hover:text-emerald-400 hover:bg-emerald-500/10 rounded-lg transition-colors"
+              title="View Tutor Profile"
+            >
+              <UserCircle2 size={16} />
+            </a>
+          )}
+          {/* Cancel Deal button */}
+          {!loadingContext && activeAppId && appStatus === 'accepted' && apptStatus !== 'hired' && (
+            <button
+              onClick={handleCancelDeal}
+              className="p-1.5 text-zinc-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors"
+              title="Cancel Contact"
+            >
+              <XCircle size={16} />
+            </button>
+          )}
           {showScheduleButton ? (
              <button 
                onClick={() => setViewMode(viewMode === 'CHAT' ? 'SCHEDULE' : 'CHAT')}
                className={`p-1.5 rounded-lg transition-all duration-300 ${getScheduleButtonStyle()}`}
-               title={apptStatus === 'confirmed' ? "View Appointment" : "Schedule"}
+               title={apptStatus === 'hired' ? "View Hire Details" : apptStatus === 'confirmed' ? "View Appointment" : "Schedule"}
              >
                {viewMode === 'CHAT' ? <CalendarClock size={16} /> : <MessageSquare size={16} />}
              </button>
@@ -206,6 +265,20 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-black relative">
             
             {/* STICKY BANNERS - Always visible if status exists */}
+            {apptStatus === 'cancelled' && (
+              <div className="bg-red-900/20 border border-red-500/30 p-2 rounded-lg flex items-center gap-2 mb-4 animate-in fade-in slide-in-from-top-2">
+                <XCircle size={14} className="text-red-500" />
+                <span className="text-[10px] text-red-200 font-bold">Appointment cancelled. You can propose a new time in the scheduler.</span>
+              </div>
+            )}
+
+            {apptStatus === 'hired' && (
+              <div className="bg-blue-900/20 border border-blue-500/30 p-2 rounded-lg flex items-center gap-2 mb-4 animate-in fade-in slide-in-from-top-2">
+                <UserCheck size={14} className="text-blue-500" />
+                <span className="text-[10px] text-blue-200 font-bold">Hired! This tutor has been hired for this job.</span>
+              </div>
+            )}
+
             {apptStatus === 'negotiating' && (
               <div 
                 onClick={() => setViewMode('SCHEDULE')}
@@ -249,9 +322,10 @@ export default function ChatWindow({ currentUserId, recipientId, recipientName, 
               placeholder="Type a message..." 
               className="flex-1 bg-black border border-white/10 rounded-lg px-3 py-2 text-xs text-white outline-none focus:border-emerald-500/50 transition-colors" 
             />
-            <button 
-              onClick={handleSend} 
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 text-[10px] rounded-lg transition-colors"
+            <button
+              onClick={handleSend}
+              disabled={sending}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 text-[10px] rounded-lg transition-colors disabled:opacity-50"
             >
               SEND
             </button>
