@@ -1,3 +1,8 @@
-/** What a form action hands back to its form when something is wrong (on success it redirects instead). */
-export type FormState = { error: string | null };
+/**
+ * What a form action hands back to its form. On a problem: `error`. On success
+ * a form either redirects to another page, or — when it stays on the same page
+ * (chat, review) — returns `saved`, a counter that goes up on every success so
+ * the form knows to refresh the page's data and clear itself.
+ */
+export type FormState = { error: string | null; saved?: number };
 export const initialFormState: FormState = { error: null };

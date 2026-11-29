@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, startTransition, useActionState, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { initialFormState, type FormState } from '@/lib/portal/form-state';
 
 const PendingContext = createContext(false);
@@ -13,8 +14,11 @@ export const useFormPending = () => useContext(PendingContext);
  * Why not a plain <form action={...}>? React clears every field after such a
  * form is submitted, so a rejected "new request" would wipe everything the
  * user typed. Here we call the action ourselves, which leaves the fields as
- * they were, and show the error above the form. On success the action
- * redirects (or, with resetOnSuccess, the form is cleared — used for chat).
+ * they were, and show the error above the form. On success the action either
+ * redirects to another page, or (chat, review) stays here: it returns a `saved`
+ * counter and this component then refreshes the page's data and, with
+ * resetOnSuccess, clears the form. Staying on the page instead of redirecting
+ * back to it matters: a redirect to the same URL gets stuck in production.
  */
 export default function ActionForm({
   action, children, className, resetOnSuccess = false,
@@ -25,13 +29,17 @@ export default function ActionForm({
   resetOnSuccess?: boolean;
 }) {
   const [state, dispatch, pending] = useActionState(action, initialFormState);
+  const router = useRouter();
   const ref = useRef<HTMLFormElement>(null);
-  const wasPending = useRef(false);
+  const handledSave = useRef(0);
 
   useEffect(() => {
-    if (wasPending.current && !pending && !state.error && resetOnSuccess) ref.current?.reset();
-    wasPending.current = pending;
-  }, [pending, state.error, resetOnSuccess]);
+    if (state.saved && state.saved !== handledSave.current) {
+      handledSave.current = state.saved;
+      router.refresh();
+      if (resetOnSuccess) ref.current?.reset();
+    }
+  }, [state.saved, resetOnSuccess, router]);
 
   // Bring the message into view: the form can be long and the error sits at the top.
   useEffect(() => {
