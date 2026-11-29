@@ -11,6 +11,7 @@
  *   4. redirect       — back to a page, with ?error=… if something failed.
  */
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
@@ -35,8 +36,25 @@ const ids = (fd: FormData, k: string) =>
 const enumOrNull = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess((v) => (v === '' || v == null ? null : v), z.enum(values).nullable());
 
-/** Run `work`, then go to okTo — or back to errTo with the problem in ?error=. */
-async function finish(okTo: string, errTo: string, work: () => Promise<void | string>): Promise<never> {
+/**
+ * After any successful write, mark every page as out of date. One change shows
+ * up on several screens (a new message on the chat, a count on the request
+ * list, the tutor's feed…), and without this the browser's page cache can keep
+ * showing the old version after the redirect — which is exactly what happened
+ * in production: the message was saved but didn't appear until the next
+ * auto-refresh. The app is small, so refreshing everything is the simple choice.
+ */
+function refreshAfterWrite() {
+  revalidatePath('/', 'layout');
+}
+
+/**
+ * Run `work`, then go to okTo — or back to errTo with the problem in ?error=.
+ * okTo = null means "stay on this page": the data is refreshed and no redirect
+ * happens. (A redirect to the page you are already on gets stuck in production,
+ * so same-page actions must not do it.)
+ */
+async function finish(okTo: string | null, errTo: string, work: () => Promise<void | string>): Promise<void> {
   let error: string | null = null;
   let dest = okTo;
   try {
@@ -47,15 +65,17 @@ async function finish(okTo: string, errTo: string, work: () => Promise<void | st
     error = err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err);
   }
   if (error) redirect(`${errTo}${errTo.includes('?') ? '&' : '?'}error=${encodeURIComponent(error)}`);
-  redirect(dest);
+  refreshAfterWrite();
+  if (dest) redirect(dest);
 }
 
 /**
  * Same idea as finish(), for forms rendered by <ActionForm>: on a problem it
  * RETURNS the message (the form shows it in place and keeps what was typed)
- * instead of redirecting; on success it redirects.
+ * instead of redirecting; on success it redirects — or, with okTo = null,
+ * stays on the page and returns an increased `saved` counter (see FormState).
  */
-async function formAction(okTo: string, work: () => Promise<void | string>): Promise<FormState> {
+async function formAction(prev: FormState, okTo: string | null, work: () => Promise<void | string>): Promise<FormState> {
   let dest = okTo;
   try {
     const result = await work();
@@ -64,7 +84,9 @@ async function formAction(okTo: string, work: () => Promise<void | string>): Pro
     if (err instanceof AuthError) redirect('/login');
     return { error: err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err) };
   }
-  redirect(dest);
+  refreshAfterWrite();
+  if (dest) redirect(dest);
+  return { error: null, saved: (prev.saved ?? 0) + 1 };
 }
 
 const uuid = z.string().uuid('That item is not valid.');
@@ -110,8 +132,8 @@ const tutorProfile = baseProfile.extend({
   path: ['rateMax'],
 });
 
-export async function saveProfile(_prev: FormState, fd: FormData): Promise<FormState> {
-  return formAction('/home', async () => {
+export async function saveProfile(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, '/home', async () => {
     const user = await requireUser();
     const base = {
       fullName: text(fd, 'fullName'), phone: fd.get('phone'), gender: fd.get('gender'),
@@ -171,8 +193,8 @@ const postSchema = z.object({
   message: 'Minimum budget cannot be higher than the maximum.', path: ['budgetMax'],
 });
 
-export async function createPost(_prev: FormState, fd: FormData): Promise<FormState> {
-  return formAction('/student', async () => {
+export async function createPost(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, '/student', async () => {
     const user = await requireUser({ role: 'student' });
     const v = postSchema.parse({
       title: text(fd, 'title'), areaId: optInt(fd, 'areaId') ?? 0, classLevel: fd.get('classLevel'),
@@ -201,7 +223,7 @@ export async function createPost(_prev: FormState, fd: FormData): Promise<FormSt
 
 export async function closePost(fd: FormData) {
   const postId = text(fd, 'postId');
-  return finish(`/student/posts/${postId}`, `/student/posts/${postId}`, async () => {
+  return finish(null, `/student/posts/${postId}`, async () => {
     const user = await requireUser({ role: 'student' });
     const id = uuid.parse(postId);
     await withUser(user.id, (tx) => tx.execute(sql`select app.close_post(${id})`));
@@ -209,9 +231,9 @@ export async function closePost(fd: FormData) {
 }
 
 // ── applications ───────────────────────────────────────────────────────────
-export async function applyToPost(_prev: FormState, fd: FormData): Promise<FormState> {
+export async function applyToPost(prev: FormState, fd: FormData): Promise<FormState> {
   const postId = text(fd, 'postId');
-  return formAction('/tutor/applications', async () => {
+  return formAction(prev, '/tutor/applications', async () => {
     const user = await requireUser({ role: 'tutor' });
     const id = uuid.parse(postId);
     const message = z.string().max(1000, 'Message can be at most 1000 characters.').parse(text(fd, 'message'));
@@ -233,9 +255,9 @@ function safeBack(fd: FormData, fallback: string): string {
   return /^\/[A-Za-z0-9/_\-?=&.%]*$/.test(back) && !back.startsWith('//') ? back : fallback;
 }
 
-async function applicationAction(fd: FormData, okTo: (id: string) => string, call: (id: string) => ReturnType<typeof sql>) {
+async function applicationAction(fd: FormData, okTo: ((id: string) => string) | null, call: (id: string) => ReturnType<typeof sql>) {
   const raw = text(fd, 'applicationId');
-  return finish(okTo(raw), safeBack(fd, '/home'), async () => {
+  return finish(okTo ? okTo(raw) : null, safeBack(fd, '/home'), async () => {
     const user = await requireUser();
     const id = uuid.parse(raw);
     await withUser(user.id, (tx) => tx.execute(call(id)));
@@ -246,16 +268,16 @@ export async function acceptApplication(fd: FormData) {
   return applicationAction(fd, (id) => `/chat/${id}`, (id) => sql`select app.accept_application(${id})`);
 }
 export async function rejectApplication(fd: FormData) {
-  return applicationAction(fd, () => safeBack(fd, '/student'), (id) => sql`select app.reject_application(${id})`);
+  return applicationAction(fd, null, (id) => sql`select app.reject_application(${id})`);
 }
 export async function withdrawApplication(fd: FormData) {
-  return applicationAction(fd, () => '/tutor/applications', (id) => sql`select app.withdraw_application(${id})`);
+  return applicationAction(fd, null, (id) => sql`select app.withdraw_application(${id})`);
 }
 
 // ── chat and reviews ───────────────────────────────────────────────────────
-export async function sendMessage(_prev: FormState, fd: FormData): Promise<FormState> {
+export async function sendMessage(prev: FormState, fd: FormData): Promise<FormState> {
   const raw = text(fd, 'applicationId');
-  return formAction(`/chat/${raw}`, async () => {
+  return formAction(prev, null, async () => {
     const user = await requireUser();
     const id = uuid.parse(raw);
     const body = z.string().trim().min(1, 'Type a message first.').max(2000, 'Message is too long (2000 characters max).').parse(text(fd, 'body'));
@@ -264,9 +286,9 @@ export async function sendMessage(_prev: FormState, fd: FormData): Promise<FormS
   });
 }
 
-export async function submitReview(_prev: FormState, fd: FormData): Promise<FormState> {
+export async function submitReview(prev: FormState, fd: FormData): Promise<FormState> {
   const raw = text(fd, 'applicationId');
-  return formAction(`/chat/${raw}`, async () => {
+  return formAction(prev, null, async () => {
     const user = await requireUser({ role: 'student' });
     const id = uuid.parse(raw);
     const rating = z.number().int().min(1, 'Please choose a rating from 1 to 5.').max(5, 'Please choose a rating from 1 to 5.')
