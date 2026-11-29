@@ -27,7 +27,7 @@ export default function LoginPage() {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
-          router.replace('/gps');
+          router.replace('/home');
         } else {
           setCheckingAuth(false);
         }
@@ -54,8 +54,12 @@ export default function LoginPage() {
       if (error) throw error;
 
       if (data.session) {
+        // Return to the page that sent them here (set by the route protection),
+        // but only ever to a path on this site.
+        const next = new URLSearchParams(window.location.search).get('next');
+        const safeNext = next && /^\/[A-Za-z0-9/_\-]*$/.test(next) && !next.startsWith('//') ? next : '/home';
         router.refresh();
-        router.replace('/dashboard');
+        router.replace(safeNext);
       }
     } catch (err: any) {
       alert(err.message || 'Login failed');

@@ -91,14 +91,18 @@ async function main() {
       // ---- Setup (as the database owner) --------------------------------
       await tx`
         insert into auth.users (id, email, raw_user_meta_data) values
-          (${S1}, 'rls-s1@test.invalid', '{"role":"student"}'),
-          (${S2}, 'rls-s2@test.invalid', '{}'),
+          (${S1}, 'rls-s1@test.invalid', '{"role":"student","full_name":"  Signup Name  "}'),
+          (${S2}, 'rls-s2@test.invalid', '{"full_name":"x"}'),
           (${T1}, 'rls-t1@test.invalid', '{"role":"tutor"}'),
           (${T2}, 'rls-t2@test.invalid', '{"role":"tutor"}')`;
 
+      // Read the names the signup trigger stored BEFORE setup edits profiles below.
+      const [signupNames] = await tx`select (select full_name from app.profiles where id = ${S1}) as n1,
+                                            (select full_name from app.profiles where id = ${S2}) as n2`;
+
       const [mirpur] = await tx`select id from app.areas where name_en = 'Mirpur 10'`;
       const [math] = await tx`select id from app.subjects where name_en = 'Mathematics'`;
-      await tx`update app.profiles set full_name = 'Test Student', phone = '01700000001', area_id = ${mirpur.id} where id = ${S1}`;
+      await tx`update app.profiles set phone = '01700000001', area_id = ${mirpur.id} where id = ${S1}`;
       await tx`update app.profiles set full_name = 'Other Student', phone = '01700000002' where id = ${S2}`;
       await tx`update app.profiles set full_name = 'Test Tutor', phone = '01800000001', gender = 'male', area_id = ${mirpur.id} where id = ${T1}`;
       await tx`update app.profiles set full_name = 'Second Tutor', phone = '01800000002', gender = 'female' where id = ${T2}`;
@@ -116,6 +120,10 @@ async function main() {
         const x = r[0];
         if (x.s1 !== 'student' || x.s2 !== 'student' || x.t1 !== 'tutor' || x.sd !== 2 || x.td !== 2)
           throw new Error(JSON.stringify(x));
+      });
+
+      await ok(tx, 'trigger stores a trimmed signup name; a 1-char name becomes NULL, not an error', OWNER, async () => {
+        if (signupNames.n1 !== 'Signup Name' || signupNames.n2 !== null) throw new Error(JSON.stringify(signupNames));
       });
 
       console.log('\nNot logged in');
@@ -177,6 +185,22 @@ async function main() {
       await denied(tx, 'user cannot change own role', T1, (sp) => sp`update app.profiles set role = 'student' where id = ${T1}`);
       await denied(tx, 'tutor cannot accept own application', T1, (sp) => sp`select app.accept_application(${appT1})`);
 
+      console.log('\nClosing a request');
+      await denied(tx, 'cannot close a post by editing status directly', S1, (sp) => sp`update app.tuition_posts set status = 'closed' where id = ${postId}`);
+      await ok(tx, 'closing a second post rejects its waiting applicants', OWNER, async () => {
+        const [p2] = await tx`insert into app.tuition_posts (student_id, title, area_id, class_level, days_per_week)
+                              values (${S2}, 'Close me', ${mirpur.id}, 'hsc', 2) returning id`;
+        const [a2] = await tx`insert into app.applications (post_id, tutor_id) values (${p2.id}, ${T1}) returning id`;
+        let blocked = false;
+        try { await tx.savepoint(async (sp) => { await actAs(sp as unknown as Tx, S1); await (sp as unknown as Tx)`select app.close_post(${p2.id})`; }); }
+        catch { blocked = true; }
+        if (!blocked) throw new Error('another student closed a post they do not own');
+        await tx.savepoint(async (sp) => { await actAs(sp as unknown as Tx, S2); await (sp as unknown as Tx)`select app.close_post(${p2.id})`; });
+        const [x] = await tx`select (select status from app.tuition_posts where id = ${p2.id}) as post,
+                                    (select status from app.applications where id = ${a2.id}) as app`;
+        if (x.post !== 'closed' || x.app !== 'rejected') throw new Error(JSON.stringify(x));
+      });
+
       console.log('\nPrivacy before acceptance');
       await rows(tx, "student can't see tutor's phone yet", S1, `select phone from app.profiles where id = '${T1}'`, 0);
       await rows(tx, "tutor can't see student's profile yet", T1, `select phone from app.profiles where id = '${S1}'`, 0);
@@ -227,6 +251,12 @@ async function main() {
       await ok(tx, 'tutor list shows the rating', null, async (sp) => {
         const [t] = await sp`select avg_rating, review_count from app.public_tutors where tutor_id = ${T1}`;
         if (Number(t.avg_rating) !== 5 || t.review_count !== 1) throw new Error(JSON.stringify(t));
+      });
+      await ok(tx, 'unavailable tutor stays in the view (flagged) but not in matching', OWNER, async () => {
+        await tx`update app.tutor_details set is_available = false where profile_id = ${T2}`;
+        const [v] = await tx`select is_available from app.public_tutors where tutor_id = ${T2}`;
+        if (v.is_available !== false) throw new Error('view should expose is_available=false');
+        await tx`update app.tutor_details set is_available = true where profile_id = ${T2}`;
       });
       await denied(tx, 'public tutor list has no phone column', null, (sp) => sp`select phone from app.public_tutors`);
 

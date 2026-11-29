@@ -1,0 +1,112 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ArrowLeft, BadgeCheck, Phone, Send } from 'lucide-react';
+import { requirePage } from '@/lib/portal/session';
+import { getChat } from '@/lib/portal/queries';
+import { sendMessage, submitReview } from '@/lib/portal/actions';
+import { Card, Field, Notice, StatusBadge, btnPrimary, inputCls } from '@/app/component/portal/ui';
+import SubmitButton from '@/app/component/portal/SubmitButton';
+import ActionForm from '@/app/component/portal/ActionForm';
+import AutoRefresh from '@/app/component/portal/AutoRefresh';
+
+const time = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export default async function ChatPage({
+  params, searchParams,
+}: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const user = await requirePage();
+  const { id } = await params;
+  const sp = await searchParams;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+
+  const chat = await getChat(user.id, id);
+  if (!chat) notFound();
+
+  const iAmStudent = user.id === chat.studentId;
+  const backHref = iAmStudent ? `/student/posts/${chat.postId}` : '/tutor/applications';
+
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <AutoRefresh seconds={6} />
+      <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white">
+        <ArrowLeft size={14} /> {iAmStudent ? 'Back to request' : 'My applications'}
+      </Link>
+
+      <Card>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-black tracking-tight flex items-center gap-1.5">
+              {chat.otherName}
+              {chat.otherIsVerified && <BadgeCheck size={18} className="text-emerald-400" aria-label="Verified" />}
+            </h1>
+            <p className="text-sm text-zinc-400 mt-0.5">About: {chat.postTitle}</p>
+          </div>
+          <StatusBadge status={chat.status} />
+        </div>
+        {chat.status === 'accepted' && chat.otherPhone && (
+          <p className="mt-3 flex items-center gap-2 text-sm text-emerald-300"><Phone size={14} /> {chat.otherPhone}</p>
+        )}
+        {chat.status === 'pending' && (
+          <p className="text-xs text-zinc-500 mt-3">
+            Phone numbers are shared only after the student accepts. Keep contact details out of the chat until then.
+          </p>
+        )}
+      </Card>
+
+      <Notice error={sp.error} />
+
+      <div className="space-y-2 min-h-40">
+        {chat.messages.length === 0 && <p className="text-center text-sm text-zinc-500 py-10">No messages yet. Say hello!</p>}
+        {chat.messages.map((m) => {
+          const mine = m.senderId === user.id;
+          return (
+            <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${mine ? 'bg-emerald-500 text-black rounded-br-md' : 'bg-zinc-800 text-white rounded-bl-md'}`}>
+                <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                <p className={`text-[10px] mt-1 ${mine ? 'text-black/60' : 'text-zinc-500'}`}>{time(m.createdAt)}</p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {chat.canChat ? (
+        <ActionForm action={sendMessage} resetOnSuccess className="sticky bottom-4">
+          <input type="hidden" name="applicationId" value={chat.applicationId} />
+          <div className="flex gap-2 items-end">
+            <textarea name="body" required rows={2} maxLength={2000} placeholder="Type a message…" aria-label="Message" className={`${inputCls} resize-none bg-zinc-900`} />
+            <SubmitButton className={btnPrimary}><Send size={16} /></SubmitButton>
+          </div>
+        </ActionForm>
+      ) : (
+        <p className="text-center text-sm text-zinc-500">This conversation is closed.</p>
+      )}
+
+      {chat.review && (
+        <Card>
+          <p className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-1">Review</p>
+          <p className="text-amber-300 font-semibold">{'★'.repeat(chat.review.rating)}<span className="text-zinc-700">{'★'.repeat(5 - chat.review.rating)}</span></p>
+          {chat.review.comment && <p className="text-sm text-zinc-300 mt-1">{chat.review.comment}</p>}
+        </Card>
+      )}
+
+      {chat.canReview && (
+        <ActionForm action={submitReview}>
+          <Card className="space-y-4 border-emerald-500/40">
+            <input type="hidden" name="applicationId" value={chat.applicationId} />
+            <p className="font-bold">How was {chat.otherName}?</p>
+            <Field label="Rating">
+              <select name="rating" required defaultValue="" className={inputCls}>
+                <option value="" disabled>Choose 1–5</option>
+                {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} ({n})</option>)}
+              </select>
+            </Field>
+            <Field label="Comment (optional)"><textarea name="comment" rows={3} maxLength={1000} className={inputCls} /></Field>
+            <SubmitButton className={btnPrimary} confirm="Submit review? You can't change it afterwards.">Submit review</SubmitButton>
+          </Card>
+        </ActionForm>
+      )}
+    </div>
+  );
+}

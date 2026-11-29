@@ -80,10 +80,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
+  // New student/tutor portals: signed-out visitors go to login. Role checks happen
+  // in each page (requirePage), which redirects a wrong role to /home rather than
+  // returning a 403, since the portal pages are not secret and the page already
+  // refuses to load any data for the wrong role.
+  const isPortalRoute = /^\/(home|profile|student|tutor|chat)(\/|$)/.test(pathname);
+  if (isPortalRoute && !user) {
+    return redirectToLogin(request);
+  }
   const isJobsRoute = pathname.startsWith('/jobs');
   const isDashboardRoute = pathname.startsWith('/dashboard/inbox') || pathname.startsWith('/dashboard/requests');
 
-  if (!isJobsRoute && !isDashboardRoute) {
+  if (!isJobsRoute && !isDashboardRoute) { // includes portal routes: signed-in users continue
     // Not a protected route — just refresh the session and continue.
     return response;
   }

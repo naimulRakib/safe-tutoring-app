@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { createClient } from '@/app/utils/supabase/client'; // <--- CHANGE THIS
 import { useRouter } from "next/navigation"; // <--- ADD THIS
 import { User } from "@supabase/supabase-js";
-import HomeUI from "./Ui"; // Assuming this is your Login/Landing page
 
 interface PrivateRouteProps {
   children: React.ReactNode;
@@ -48,6 +47,12 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ children }) => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
+  // Not signed in: send them to log in. (The landing page is now a server
+  // component and can't be rendered inside this client wrapper.)
+  useEffect(() => {
+    if (!loading && !user) router.replace('/login');
+  }, [loading, user, router]);
+
   // --- LOADING STATE (Your beautiful UI) ---
   if (loading) {
     return (
@@ -84,10 +89,7 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ children }) => {
   }
 
   // --- NOT AUTHENTICATED ---
-  if (!user) {
-    // Return HomeUI directly (so they can login)
-    return <HomeUI />;
-  }
+  if (!user) return null; // the effect above is redirecting to /login
 
   // --- AUTHENTICATED ---
   return <>{children}</>;

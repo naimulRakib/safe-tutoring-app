@@ -26,8 +26,12 @@ declare
   v_role app.user_role := case when new.raw_user_meta_data ->> 'role' = 'tutor'
                                then 'tutor'::app.user_role
                                else 'student'::app.user_role end;
+  v_name text := left(btrim(coalesce(new.raw_user_meta_data ->> 'full_name', '')), 80);
 begin
-  insert into app.profiles (id, role) values (new.id, v_role) on conflict (id) do nothing;
+  -- A name shorter than the 2-char minimum is stored as NULL, never an error.
+  insert into app.profiles (id, role, full_name)
+  values (new.id, v_role, case when char_length(v_name) >= 2 then v_name end)
+  on conflict (id) do nothing;
 
   if v_role = 'tutor' then
     insert into app.tutor_details (profile_id) values (new.id) on conflict (profile_id) do nothing;
@@ -217,6 +221,7 @@ select
   t.rate_min,
   t.rate_max,
   t.is_verified,
+  t.is_available,
   coalesce((select array_agg(ts.subject_id order by ts.subject_id)
             from app.tutor_subjects ts where ts.tutor_id = t.profile_id), '{}') as subject_ids,
   coalesce((select array_agg(s.name_en order by s.name_en)
@@ -231,8 +236,9 @@ select
 from app.tutor_details t
 join app.profiles p on p.id = t.profile_id
 left join app.areas a on a.id = p.area_id
-where t.is_available
-  and p.full_name is not null;  -- hide tutors who haven't filled in their profile yet
+where p.full_name is not null;  -- hide tutors who haven't filled in their profile yet
+-- (is_available is a column, not a filter: a student still needs to see who
+--  applied to them even if that tutor has since paused new requests)
 
 create view app.open_posts as
 select
@@ -305,6 +311,23 @@ begin
   update app.applications set status = 'rejected'
    where post_id = v_post_id and id <> p_application_id and status = 'pending';
   update app.tuition_posts set status = 'closed' where id = v_post_id;
+end;
+$$;
+
+-- Student closes their own request (e.g. found a tutor elsewhere). Anyone
+-- still waiting is marked 'rejected' in the same step, so no tutor is left
+-- looking at a "Waiting" application on a request that no longer exists.
+create function app.close_post(p_post_id uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  update app.tuition_posts set status = 'closed'
+   where id = p_post_id and student_id = auth.uid() and status = 'open';
+  if not found then
+    raise exception 'You can only close your own open request.';
+  end if;
+  update app.applications set status = 'rejected'
+   where post_id = p_post_id and status = 'pending';
 end;
 $$;
 
@@ -388,7 +411,8 @@ begin
 
   return query
   select pt.* from app.public_tutors pt
-  where (v_subjects is null or pt.subject_ids && v_subjects)
+  where pt.is_available
+    and (v_subjects is null or pt.subject_ids && v_subjects)
     and (v_gender is null or pt.gender = v_gender)
   order by (pt.area_id = v_area) desc nulls last,
            pt.is_verified desc,
@@ -429,8 +453,8 @@ grant update (institution, bio, experience_years, rate_min, rate_max, is_availab
 grant insert, delete on app.tutor_subjects to authenticated;
 grant insert (student_id, title, area_id, class_level, days_per_week, budget_min, budget_max, tutor_gender, details)
   on app.tuition_posts to authenticated;
-grant update (title, area_id, class_level, days_per_week, budget_min, budget_max, tutor_gender, details, status)
-  on app.tuition_posts to authenticated;
+grant update (title, area_id, class_level, days_per_week, budget_min, budget_max, tutor_gender, details)
+  on app.tuition_posts to authenticated;  -- status changes only via close_post / accept_application
 grant delete on app.tuition_posts to authenticated;
 grant insert, delete on app.post_subjects to authenticated;
 grant insert (post_id, tutor_id, message) on app.applications to authenticated;  -- status stays 'pending'
@@ -442,5 +466,6 @@ grant execute on function
   app.owns_post(uuid), app.applied_to_post(uuid), app.post_is_open(uuid),
   app.is_party(uuid), app.can_chat(uuid), app.can_review(uuid), app.is_connected(uuid),
   app.accept_application(uuid), app.reject_application(uuid), app.withdraw_application(uuid),
+  app.close_post(uuid),
   app.matching_posts_for_me(), app.matching_tutors_for_post(uuid)
   to authenticated;
