@@ -1,8 +1,7 @@
 -- =============================================================================
 -- ScholarGrid — 03_seed.sql
--- Lookup lists. Areas match app/lib/dhaka-areas.ts exactly (the list the
--- current app already uses). Bangla area names are left empty on purpose
--- (fill them in once checked by a native speaker, not guessed here).
+-- Lookup lists: the 48 Dhaka areas and 19 subjects. Bangla area names are left
+-- empty on purpose (fill them in once checked by a native speaker, not guessed).
 -- =============================================================================
 
 insert into app.areas (name_en) values

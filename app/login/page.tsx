@@ -31,7 +31,7 @@ export default function LoginPage() {
         } else {
           setCheckingAuth(false);
         }
-      } catch (error) {
+      } catch {
         setCheckingAuth(false);
       }
     };
@@ -61,8 +61,8 @@ export default function LoginPage() {
         router.refresh();
         router.replace(safeNext);
       }
-    } catch (err: any) {
-      alert(err.message || 'Login failed');
+    } catch (err) {
+      alert(err instanceof Error && err.message ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
