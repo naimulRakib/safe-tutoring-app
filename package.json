@@ -9,11 +9,9 @@
     "lint": "eslint",
     "analyze": "ANALYZE=true next build --webpack",
     "test": "jest",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio",
-    "db:check": "drizzle-kit check"
+    "db:apply": "tsx --env-file=.env.local db/scripts/apply.ts",
+    "db:test": "tsx --env-file=.env.local db/tests/rls-check.ts && tsx --env-file=.env.local db/tests/schema-drift.ts",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@ai-sdk/groq": "^3.0.1",
@@ -54,6 +52,7 @@
     "jest": "^30.3.0",
     "jest-environment-jsdom": "^30.3.0",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }
