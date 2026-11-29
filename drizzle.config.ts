@@ -10,25 +10,26 @@ import type { Config } from 'drizzle-kit';
  * pooler or direct connection, port 5432) instead. See app/db/client.ts
  * for the same distinction on the app side.
  *
- * WHY schema.ts STAYS WHERE IT IS FOR NOW:
- * app/db/schema.ts currently covers only 4 of the 17 live tables (see
- * docs/legacy-sql/phase0_snapshot_before_lockdown.sql for the full live
- * shape). Pointing drizzle-kit at it today and running `generate` would
- * produce a migration that tries to (re)create tables Postgres already
- * has. The schema v2 rewrite (ScholarGrid v2 plan, Phase 1) replaces this
- * file wholesale before any `generate`/`migrate` is run for real — this
- * config exists so that work has the right tool already wired up.
+ * WHY db/schema/ (Postgres schema "app"), NOT app/db/schema.ts ("public"):
+ * app/db/schema.ts is v1's schema, covering 4 of the live database's 17
+ * `public`-schema tables (see docs/legacy-sql/phase0_snapshot_before_
+ * lockdown.sql for the full live shape) — it is left alone, still used
+ * by the v1 server actions. db/schema/ is the v2 rewrite (ScholarGrid v2
+ * plan §3), built in its own Postgres schema ("app") so it is fully
+ * additive and reversible until a deliberate, verified cutover.
  *
- * WHY MIGRATIONS GO TO drizzle/migrations, NOT app/db/migrations:
- * app/db/migrations/ holds 14 years^Wmonths of hand-written, overlapping,
- * partially-conflicting SQL (see REFACTORING.md and the Phase 0 audit).
- * It is being archived to docs/legacy-sql/, not extended. All
- * drizzle-kit-generated migrations from here on go in a clean folder.
+ * WHY MIGRATIONS GO TO db/migrations, NOT app/db/migrations:
+ * app/db/migrations/ holds 14 overlapping, partially-conflicting
+ * hand-written SQL files (see REFACTORING.md and the Phase 0 audit). It
+ * is being archived to docs/legacy-sql/, not extended. db/migrations/
+ * already holds the Phase 0 lockdown SQL; drizzle-kit-generated
+ * migrations and the hand-written RLS/function migration that follows
+ * each one both live there, in one numbered sequence.
  */
 
 export default {
-  schema: './app/db/schema.ts',
-  out: './drizzle/migrations',
+  schema: './db/schema/*.ts',
+  out: './db/migrations',
   dialect: 'postgresql',
   dbCredentials: {
     // Session pooler / direct connection — NOT the DATABASE_URL transaction
