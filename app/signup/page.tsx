@@ -1,55 +1,72 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { createClient } from '@/app/utils/supabase/client';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, ShieldCheck, Cpu, Fingerprint, LockKeyhole, Mail, User as UserIcon, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 
 export default function SignUpPage() {
+  // useSearchParams needs a Suspense boundary for the production build.
+  return <Suspense><SignUpForm /></Suspense>;
+}
+
+function SignUpForm() {
   const supabase = createClient();
   const router = useRouter();
-  const [form, setForm] = useState({ email: '', password: '', username: '' });
+  const params = useSearchParams();
+  const [role, setRole] = useState<'student' | 'tutor'>(params.get('role') === 'tutor' ? 'tutor' : 'student');
+  const [form, setForm] = useState({ email: '', password: '', fullName: '' });
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [checkEmail, setCheckEmail] = useState(false);
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg(null);
 
-    const cleanUsername = form.username.trim().toLowerCase().replace(/\s+/g, '_');
-
     try {
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: form.email,
+      // The database creates the profile itself from this metadata (a trigger on
+      // sign-up), so the role and name can't be skipped or half-saved.
+      const { data, error } = await supabase.auth.signUp({
+        email: form.email.trim(),
         password: form.password,
         options: {
-          data: { display_name: cleanUsername, full_name: cleanUsername },
+          data: { role, full_name: form.fullName.trim() },
           emailRedirectTo: `${window.location.origin}/auth/callback`,
         },
       });
+      if (error) throw error;
 
-      if (authError) throw authError;
-
-      if (authData.user) {
-        await supabase.from('profiles').upsert({
-          id: authData.user.id,
-          username: cleanUsername,
-          role: 'stranger',
-          is_online: true,
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'id' });
+      if (data.session) {
+        router.push('/home');
+        router.refresh();
+      } else {
+        setCheckEmail(true); // email confirmation is switched on for this project
       }
-
-      router.push('/dashboard');
-      router.refresh();
-    } catch (err: any) {
-      setErrorMsg(err.message || "Initialization failed.");
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Sign up failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
+
+  if (checkEmail) {
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center p-6 text-white">
+        <div className="max-w-md text-center space-y-4">
+          <Mail className="mx-auto text-emerald-400" size={40} />
+          <h1 className="text-2xl font-black">Check your email</h1>
+          <p className="text-zinc-400">
+            We sent a confirmation link to <span className="text-white font-semibold">{form.email}</span>.
+            Open it to finish creating your account.
+          </p>
+          <Link href="/login" className="inline-block text-emerald-400 font-bold">Back to log in</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#050505] flex items-center justify-center p-4 md:p-8 text-white selection:bg-emerald-500/30 font-sans">
@@ -70,11 +87,11 @@ export default function SignUpPage() {
               <Cpu className="text-emerald-400" size={32} />
             </div>
             <h1 className="text-5xl font-black tracking-tighter leading-tight">
-              JOIN THE <br />
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">SCHOLAR_GRID</span>
+              JOIN <br />
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">SCHOLARGRID</span>
             </h1>
             <p className="text-zinc-400 text-lg max-w-xs leading-relaxed">
-              Initialize your operative profile and access the neighborhood tutoring radar.
+              Students post what they need. Tutors in the area apply. You choose.
             </p>
           </div>
 
@@ -83,13 +100,13 @@ export default function SignUpPage() {
                <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center group-hover:border-emerald-500/50 transition-colors">
                  <ShieldCheck size={18} className="text-emerald-500" />
                </div>
-               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">End-to-End Encryption</span>
+               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">Phone stays private</span>
              </div>
              <div className="flex items-center gap-4 group">
                <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center group-hover:border-cyan-500/50 transition-colors">
                  <Fingerprint size={18} className="text-cyan-500" />
                </div>
-               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">Biometric Verification</span>
+               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">Real reviews only</span>
              </div>
           </div>
         </div>
@@ -102,29 +119,49 @@ export default function SignUpPage() {
           <div className="mb-8 relative">
             <h2 className="text-xl font-bold flex items-center gap-2">
               <LockKeyhole size={20} className="text-emerald-500" /> 
-              CREATE_ACCOUNT
+              Create your account
             </h2>
-            <p className="text-xs text-zinc-500 font-mono mt-1 uppercase tracking-tighter">Enter credentials to proceed</p>
+            <p className="text-xs text-zinc-500 mt-1">It takes less than a minute.</p>
           </div>
 
           {errorMsg && (
             <div className="mb-6 bg-red-500/10 border border-red-500/20 p-3 rounded-xl text-red-400 text-[10px] font-mono flex items-start gap-2">
                <div className="w-1.5 h-1.5 rounded-full bg-red-500 mt-1 animate-pulse" />
-               <span>SYSTEM_ERROR: {errorMsg}</span>
+               <span>{errorMsg}</span>
             </div>
           )}
 
           <form onSubmit={handleSignUp} className="space-y-5">
             <div className="space-y-4">
+              <div role="radiogroup" aria-label="I am a" className="grid grid-cols-2 gap-2">
+                {(['student', 'tutor'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    role="radio"
+                    aria-checked={role === r}
+                    onClick={() => setRole(r)}
+                    className={`py-3 rounded-2xl border text-sm font-bold transition ${
+                      role === r ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-zinc-800 text-zinc-400 hover:border-zinc-600'
+                    }`}
+                  >
+                    {r === 'student' ? 'I need a tutor' : 'I am a tutor'}
+                  </button>
+                ))}
+              </div>
+
               <div className="relative group">
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
                   <UserIcon size={16} className="text-zinc-600 group-focus-within:text-emerald-500 transition-colors" />
                 </div>
-                <input 
-                  className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
-                  placeholder="USERNAME_HANDLE" 
-                  onChange={e => setForm({...form, username: e.target.value})} 
-                  required 
+                <input
+                  className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm"
+                  placeholder="Full name"
+                  autoComplete="name"
+                  minLength={2}
+                  maxLength={80}
+                  onChange={e => setForm({ ...form, fullName: e.target.value })}
+                  required
                 />
               </div>
 
@@ -134,8 +171,8 @@ export default function SignUpPage() {
                 </div>
                 <input 
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
-                  placeholder="EMAIL_ADDRESS" 
-                  type="email" 
+                  placeholder="Email" 
+                  type="email" autoComplete="email" 
                   onChange={e => setForm({...form, email: e.target.value})} 
                   required 
                 />
@@ -147,8 +184,8 @@ export default function SignUpPage() {
                 </div>
                 <input 
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
-                  placeholder="PASSWORD_KEY" 
-                  type="password" 
+                  placeholder="Password (at least 6 characters)" 
+                  type="password" autoComplete="new-password" minLength={6} 
                   onChange={e => setForm({...form, password: e.target.value})} 
                   required 
                 />
@@ -163,7 +200,7 @@ export default function SignUpPage() {
                 <Loader2 className="animate-spin" size={20} />
               ) : (
                 <>
-                  INITIALIZE PROFILE <ChevronRight size={18} className="group-hover:translate-x-1 transition-transform" />
+                  Create account <ChevronRight size={18} className="group-hover:translate-x-1 transition-transform" />
                 </>
               )}
             </button>
@@ -171,9 +208,9 @@ export default function SignUpPage() {
 
           <div className="mt-8 text-center border-t border-zinc-800 pt-6">
             <p className="text-zinc-500 text-xs font-medium">
-              Already verified? {' '}
-              <Link href="/login" className="text-emerald-400 hover:text-emerald-300 font-bold uppercase tracking-tighter">
-                Access Node
+              Already have an account? {' '}
+              <Link href="/login" className="text-emerald-400 hover:text-emerald-300 font-bold">
+                Log in
               </Link>
             </p>
           </div>

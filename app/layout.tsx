@@ -5,8 +5,8 @@ import "./globals.css"; // This imports your Tailwind styles
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Scholar-Grid : Home Education OS",
-  description: "A Hackjam prototype",
+  title: "ScholarGrid — find a home tutor in Dhaka",
+  description: "Students post a tuition request, matching tutors apply, you choose.",
 };
 
 export default function RootLayout({

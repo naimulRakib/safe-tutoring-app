@@ -1,12 +1,19 @@
 import type { NextConfig } from "next";
+import bundleAnalyzer from '@next/bundle-analyzer';
 
-const withBundleAnalyzer = require('@next/bundle-analyzer')({
+const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === 'true',
 })
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Add other config options here
+  async redirects() {
+    // The old v1 hubs are replaced by the student/tutor portals.
+    return [
+      { source: '/dashboard', destination: '/home', permanent: false },
+      { source: '/gps', destination: '/home', permanent: false },
+    ];
+  },
 };
 
 export default withBundleAnalyzer(nextConfig);

@@ -4,13 +4,10 @@ import { createClient } from '@/app/utils/supabase/client';
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { 
-  LockKeyhole, 
-  Mail, 
-  Cpu, 
-  ChevronRight, 
-  ShieldCheck, 
-  Zap, 
+import {
+  LockKeyhole,
+  Mail,
+  ChevronRight,
   Terminal,
   BookOpen
 } from 'lucide-react';
@@ -30,11 +27,11 @@ export default function LoginPage() {
       try {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
-          router.replace('/gps');
+          router.replace('/home');
         } else {
           setCheckingAuth(false);
         }
-      } catch (error) {
+      } catch {
         setCheckingAuth(false);
       }
     };
@@ -57,55 +54,19 @@ export default function LoginPage() {
       if (error) throw error;
 
       if (data.session) {
+        // Return to the page that sent them here (set by the route protection),
+        // but only ever to a path on this site.
+        const next = new URLSearchParams(window.location.search).get('next');
+        const safeNext = next && /^\/[A-Za-z0-9/_\-]*$/.test(next) && !next.startsWith('//') ? next : '/home';
         router.refresh();
-        router.replace('/dashboard');
+        router.replace(safeNext);
       }
-    } catch (err: any) {
-      alert(err.message || 'Login failed');
+    } catch (err) {
+      alert(err instanceof Error && err.message ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
   };
-
-  // 3. Demo Mode Logic
-  const handleDemoMode = async () => {
-    if (loading) return;
-    setLoading(true);
-    const randomId = Math.floor(Math.random() * 9999);
-    const demoEmail = `judge${randomId}@hackathon.test`;
-    const demoPass = 'password123';
-    const demoUsername = `judge_${randomId}`;
-
-    try {
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: demoEmail,
-        password: demoPass,
-      });
-
-      if (authError) throw authError;
-      if (!authData.user) throw new Error("Auth failed");
-
-      const { error: profileError } = await supabase.from('profiles').insert({
-        id: authData.user.id,
-        username: demoUsername,
-        role: 'stranger',
-        is_online: true,
-        location: null,
-        location_area: 'Demo Zone'
-      });
-
-      if (profileError) throw profileError;
-      
-      router.refresh();
-      router.replace('/dashboard');
-
-    } catch (error: any) {
-      console.error(error);
-      alert("Demo creation failed: " + error.message);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   if (checkingAuth) {
     return (
@@ -212,31 +173,6 @@ export default function LoginPage() {
               Request New Identity Profile
             </Link>
           </div>
-
-          {/* Separator */}
-          <div className="relative my-8 flex items-center">
-            <div className="flex-grow border-t border-zinc-800"></div>
-            <span className="mx-4 text-[10px] font-mono text-zinc-700 uppercase tracking-[0.2em]">Dev_Access</span>
-            <div className="flex-grow border-t border-zinc-800"></div>
-          </div>
-
-          {/* DEMO BUTTON */}
-          <button 
-            onClick={handleDemoMode}
-            disabled={loading}
-            className="w-full bg-zinc-950 border border-emerald-500/20 text-emerald-400 font-bold py-4 rounded-2xl hover:bg-emerald-500/5 hover:border-emerald-500/40 transition-all flex items-center justify-between px-6 group"
-          >
-            <div className="flex items-center gap-4">
-               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center group-hover:bg-emerald-500/20 transition-colors">
-                 <Zap size={20} className="fill-emerald-500" />
-               </div>
-               <div className="text-left">
-                 <div className="text-[9px] text-zinc-500 font-mono uppercase tracking-tighter">Bypass Protocol</div>
-                 <div className="text-sm">Judge Instant Login</div>
-               </div>
-            </div>
-            <ShieldCheck size={20} className="opacity-40 group-hover:opacity-100 transition-opacity" />
-          </button>
         </div>
 
         {/* Footer info */}
