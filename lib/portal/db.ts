@@ -18,9 +18,13 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export async function withUser<T>(userId: string | null, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
+    // ONE statement sets both the JWT claims and the role (set_config(..., true)
+    // is the transaction-local form, same as SET LOCAL). Every round trip to the
+    // database costs real time when the server and database are far apart, so
+    // this saves one per query compared with two separate statements.
     const claims = userId ? JSON.stringify({ sub: userId, role: 'authenticated' }) : '';
-    await tx.execute(sql`select set_config('request.jwt.claims', ${claims}, true)`);
-    await tx.execute(sql.raw(`set local role ${userId ? 'authenticated' : 'anon'}`));
+    await tx.execute(sql`select set_config('request.jwt.claims', ${claims}, true),
+                                set_config('role', ${userId ? 'authenticated' : 'anon'}, true)`);
     return fn(tx);
   });
 }
