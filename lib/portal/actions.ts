@@ -11,6 +11,7 @@
  *   4. redirect       — back to a page, with ?error=… if something failed.
  */
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
@@ -35,6 +36,18 @@ const ids = (fd: FormData, k: string) =>
 const enumOrNull = <T extends readonly [string, ...string[]]>(values: T) =>
   z.preprocess((v) => (v === '' || v == null ? null : v), z.enum(values).nullable());
 
+/**
+ * After any successful write, mark every page as out of date. One change shows
+ * up on several screens (a new message on the chat, a count on the request
+ * list, the tutor's feed…), and without this the browser's page cache can keep
+ * showing the old version after the redirect — which is exactly what happened
+ * in production: the message was saved but didn't appear until the next
+ * auto-refresh. The app is small, so refreshing everything is the simple choice.
+ */
+function refreshAfterWrite() {
+  revalidatePath('/', 'layout');
+}
+
 /** Run `work`, then go to okTo — or back to errTo with the problem in ?error=. */
 async function finish(okTo: string, errTo: string, work: () => Promise<void | string>): Promise<never> {
   let error: string | null = null;
@@ -47,6 +60,7 @@ async function finish(okTo: string, errTo: string, work: () => Promise<void | st
     error = err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err);
   }
   if (error) redirect(`${errTo}${errTo.includes('?') ? '&' : '?'}error=${encodeURIComponent(error)}`);
+  refreshAfterWrite();
   redirect(dest);
 }
 
@@ -64,6 +78,7 @@ async function formAction(okTo: string, work: () => Promise<void | string>): Pro
     if (err instanceof AuthError) redirect('/login');
     return { error: err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err) };
   }
+  refreshAfterWrite();
   redirect(dest);
 }
 
