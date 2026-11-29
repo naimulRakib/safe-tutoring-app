@@ -2,7 +2,7 @@ import { createClient } from '@/app/utils/supabase/server';
 import {
   MapPin, ShieldCheck, GraduationCap, BookOpen, Clock,
   User, Zap, ArrowRight, CheckCircle2, Briefcase,
-  Star, FileText, IdCard, ExternalLink
+  Star, FileText
 } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -286,39 +286,24 @@ export default async function TutorProfilePage({
                </div>
             </div>
 
-            {/* ── Documents Section ── */}
+            {/* ── Documents Section ──
+             * Fixed 2026-11-29: this used to render direct <a href> links to
+             * verification.cv_url / id_card_url — the raw document storage
+             * URLs — to ANY logged-in viewer of this profile, not just an
+             * admin or a matched family. Those URLs are also now dead
+             * (the `documents` bucket was made private in the Phase 0
+             * lockdown). A real reviewer flow — admin-only, signed URLs,
+             * consent-gated — is Phase 3 ("Trust & safety") work. Until
+             * then this only shows that documents were submitted, with no
+             * link to the files themselves. */}
             {(verification?.cv_url || verification?.id_card_url) && (
               <div className="bg-zinc-900/50 border border-zinc-800 p-6 rounded-[2rem]">
                 <p className="text-zinc-500 text-xs font-black uppercase tracking-widest mb-4 flex items-center gap-1.5">
                   <FileText size={12} /> Verification Docs
                 </p>
-                <div className="flex flex-col gap-2">
-                  {verification?.cv_url && (
-                    <a
-                      href={verification.cv_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between bg-zinc-950 border border-zinc-800 hover:border-emerald-500/40 px-4 py-3 rounded-xl text-xs font-bold text-zinc-300 hover:text-emerald-400 transition-all group"
-                    >
-                      <span className="flex items-center gap-2">
-                        <FileText size={14} className="text-emerald-500" /> CV / Resume
-                      </span>
-                      <ExternalLink size={12} className="opacity-50 group-hover:opacity-100" />
-                    </a>
-                  )}
-                  {verification?.id_card_url && (
-                    <a
-                      href={verification.id_card_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center justify-between bg-zinc-950 border border-zinc-800 hover:border-blue-500/40 px-4 py-3 rounded-xl text-xs font-bold text-zinc-300 hover:text-blue-400 transition-all group"
-                    >
-                      <span className="flex items-center gap-2">
-                        <IdCard size={14} className="text-blue-500" /> Institution ID Card
-                      </span>
-                      <ExternalLink size={12} className="opacity-50 group-hover:opacity-100" />
-                    </a>
-                  )}
+                <div className="flex items-center gap-2 bg-zinc-950 border border-zinc-800 px-4 py-3 rounded-xl text-xs font-bold text-zinc-400">
+                  <ShieldCheck size={14} className="text-emerald-500" />
+                  Documents submitted for review — not shown publicly
                 </div>
               </div>
             )}
