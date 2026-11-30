@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BadgeCheck, GraduationCap, MapPin } from 'lucide-react';
 import { getAuthUser } from '@/lib/auth';
-import { getTutorProfile } from '@/lib/portal/queries';
+import { getTutorProfile, myOpenPosts } from '@/lib/portal/queries';
+import { requireUser } from '@/lib/auth';
+import InviteForm from '@/app/component/portal/InviteForm';
 import { GENDER_LABEL, budget } from '@/lib/portal/labels';
 import { Card, Pill, Stars, btnPrimary, timeAgo } from '@/app/component/portal/ui';
 
@@ -14,10 +16,15 @@ export default async function TutorProfilePage({ params }: { params: Promise<{ i
   if (!data) notFound();
   const { tutor, reviews } = data;
 
+  // A signed-in student can message the tutor from here (an invitation to one of their open requests).
+  const me = viewer ? await requireUser().catch(() => null) : null;
+  const canInvite = me?.role === 'student' && tutor.isAvailable;
+  const myPosts = canInvite ? await myOpenPosts(me!.id) : [];
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <Card>
-        <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
+        <h1 className="text-2xl font-black tracking-tight flex items-center gap-2 break-words">
           {tutor.fullName}
           {tutor.isVerified && <BadgeCheck className="text-emerald-400" size={22} aria-label="Verified" />}
         </h1>
@@ -33,6 +40,12 @@ export default async function TutorProfilePage({ params }: { params: Promise<{ i
         <p className="text-sm text-zinc-400 mt-4">Fee: <span className="text-white font-semibold">{budget(tutor.rateMin, tutor.rateMax)}</span> / month</p>
         {!tutor.isAvailable && <p className="text-sm text-amber-300 mt-3">Not taking new students right now.</p>}
         {!viewer && <div className="mt-5"><Link href="/signup" className={btnPrimary}>Sign up to post a request</Link></div>}
+        {canInvite && (
+          <div className="mt-5 border-t border-zinc-800 pt-5">
+            <h2 className="font-bold mb-3">Message {tutor.fullName}</h2>
+            <InviteForm tutorId={tutor.tutorId} tutorName={tutor.fullName} posts={myPosts} />
+          </div>
+        )}
       </Card>
 
       <section>

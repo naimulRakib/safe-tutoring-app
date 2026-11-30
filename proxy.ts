@@ -4,7 +4,7 @@
  * Does two things:
  *   1. Refreshes the Supabase session cookie, so users stay signed in.
  *   2. Sends signed-out visitors away from the signed-in portal routes
- *      (/home, /profile, /student/**, /tutor/**, /chat/**) to /login, and
+ *      (/home, /profile, /map, /student/**, /tutor/**, /chat/**) to /login, and
  *      remembers where they were going (?next=).
  *
  * It does NOT decide who may see what. That is done twice more, deeper down:
@@ -21,7 +21,7 @@ const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 if (!SUPABASE_URL) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set.');
 if (!SUPABASE_ANON) throw new Error('NEXT_PUBLIC_SUPABASE_ANON_KEY is not set.');
 
-const PORTAL_ROUTE = /^\/(home|profile|student|tutor|chat)(\/|$)/;
+const PORTAL_ROUTE = /^\/(home|profile|student|tutor|chat|map)(\/|$)/;
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   let response = NextResponse.next({ request: { headers: request.headers } });

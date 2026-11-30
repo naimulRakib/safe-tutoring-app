@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { BadgeCheck, MessageSquare, Phone } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
 import { getMyPost } from '@/lib/portal/queries';
-import { acceptApplication, closePost, rejectApplication } from '@/lib/portal/actions';
+import { acceptApplication, closePost, rejectApplication, withdrawApplication } from '@/lib/portal/actions';
 import { CLASS_LEVEL_LABEL, GENDER_LABEL, budget } from '@/lib/portal/labels';
 import { Card, Notice, Pill, StatusBadge, Stars, btnDanger, btnGhost, btnPrimary, timeAgo } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
@@ -29,8 +29,8 @@ export default async function StudentPostPage({
 
       <Card>
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-black tracking-tight">{post.title}</h1>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-black tracking-tight break-words min-w-0">{post.title}</h1>
             <p className="text-zinc-400 text-sm mt-1">
               {post.areaName} · {CLASS_LEVEL_LABEL[post.classLevel as keyof typeof CLASS_LEVEL_LABEL]} · {post.daysPerWeek} days/week · {budget(post.budgetMin, post.budgetMax)} · posted {timeAgo(post.createdAt)}
             </p>
@@ -69,7 +69,7 @@ export default async function StudentPostPage({
                     <div className="flex flex-wrap items-center gap-x-3 text-xs text-zinc-400 mt-0.5">
                       {a.institution && <span>{a.institution}</span>}
                       <Stars rating={a.avgRating} count={a.reviewCount} />
-                      <span>applied {timeAgo(a.createdAt)}</span>
+                      <span>{a.initiatedBy === 'student' ? 'you invited them' : 'applied'} {timeAgo(a.createdAt)}</span>
                     </div>
                   </div>
                   <StatusBadge status={a.status} />
@@ -85,7 +85,14 @@ export default async function StudentPostPage({
                   {(a.status === 'pending' || a.status === 'accepted') && (
                     <Link href={`/chat/${a.id}`} className={btnGhost}><MessageSquare size={15} /> {a.status === 'accepted' ? 'Open chat' : 'Message'}</Link>
                   )}
-                  {a.status === 'pending' && isOpen && (
+                  {a.status === 'pending' && isOpen && a.initiatedBy === 'student' && (
+                    <form action={withdrawApplication}>
+                      <input type="hidden" name="applicationId" value={a.id} />
+                      <input type="hidden" name="back" value={back} />
+                      <SubmitButton className={btnGhost} confirm="Withdraw this invitation?">Withdraw invitation</SubmitButton>
+                    </form>
+                  )}
+                  {a.status === 'pending' && isOpen && a.initiatedBy === 'tutor' && (
                     <>
                       <form action={acceptApplication}>
                         <input type="hidden" name="applicationId" value={a.id} />
@@ -112,7 +119,7 @@ export default async function StudentPostPage({
         <section>
           <h2 className="text-lg font-bold">Tutors who match this request</h2>
           <p className="text-sm text-zinc-400 mb-3">They can see your request in their feed. Open a profile to learn more.</p>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {matching.slice(0, 6).map((t) => <TutorCardView key={t.tutorId} tutor={t} />)}
           </div>
         </section>
