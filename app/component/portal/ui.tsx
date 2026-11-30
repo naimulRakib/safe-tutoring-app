@@ -1,6 +1,6 @@
 /** Small, server-safe building blocks shared by the student and tutor portals. */
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { STATUS_LABEL } from '@/lib/portal/labels';
 
 export const inputCls =
@@ -28,8 +28,8 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
   );
 }
 
-export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`bg-zinc-900/50 border border-zinc-800 rounded-2xl p-5 ${className}`}>{children}</div>;
+export function Card({ children, className = '', ...rest }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLDivElement>) {
+  return <div {...rest} className={`bg-zinc-900/50 border border-zinc-800 rounded-2xl p-5 ${className}`}>{children}</div>;
 }
 
 const BADGE_TONES: Record<string, string> = {

@@ -1,8 +1,8 @@
 /**
  * db/scripts/apply.ts
  *
- * Builds the `app` schema from db/sql/01_schema.sql, 02_security.sql and
- * 03_seed.sql, in ONE transaction: either everything applies, or nothing
+ * Builds the `app` schema FROM SCRATCH: db/sql/01..03 then every file in
+ * db/sql/migrations/, in ONE transaction: either everything applies, or nothing
  * changes.
  *
  * 01_schema.sql starts with `drop schema app cascade`, so this script refuses
@@ -14,12 +14,8 @@
  * Uses DATABASE_URL with prepare: false (same as app/db/client.ts).
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import postgres from 'postgres';
-
-const FILES = ['01_schema.sql', '02_security.sql', '03_seed.sql'];
-const SQL_DIR = join(process.cwd(), 'db', 'sql');
+import { readBaseline, readMigrations } from './migrations';
 
 async function main() {
   const url = process.env.DATABASE_URL;
@@ -50,9 +46,14 @@ async function main() {
     }
 
     await sql.begin(async (tx) => {
-      for (const file of FILES) {
-        await tx.unsafe(readFileSync(join(SQL_DIR, file), 'utf8'));
-        console.log(`applied ${file}`);
+      for (const file of readBaseline()) {
+        await tx.unsafe(file.sql);
+        console.log(`applied ${file.name}`);
+      }
+      for (const m of readMigrations()) {
+        await tx.unsafe(m.sql);
+        await tx.unsafe('insert into app.schema_migrations (name, sha256) values ($1, $2)', [m.name, m.sha256]);
+        console.log(`applied migration ${m.name}`);
       }
     });
 

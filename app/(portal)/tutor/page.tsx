@@ -40,8 +40,14 @@ export default async function TutorFeedPage({ searchParams }: { searchParams: Pr
             <Card key={p.postId}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-bold text-lg">{p.title}</p>
+                  <p className="font-bold text-lg flex flex-wrap items-center gap-2">
+                    {p.title}
+                    {p.score != null && (
+                      <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">{p.score}% match</span>
+                    )}
+                  </p>
                   <PostSummary post={p} />
+                  {p.reasons && p.reasons.length > 0 && <p className="text-xs text-zinc-400 mt-2">{p.reasons.join(' · ')}</p>}
                 </div>
                 <Link href={`/tutor/posts/${p.postId}`} className={btnGhost}>View &amp; apply</Link>
               </div>

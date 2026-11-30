@@ -160,3 +160,12 @@ create index tutor_subjects_subject_idx  on app.tutor_subjects (subject_id);
 create index applications_tutor_idx      on app.applications (tutor_id);
 create index messages_application_idx    on app.messages (application_id, created_at);
 create index profiles_area_idx           on app.profiles (area_id);
+
+-- ---------------------------------------------------------------------------
+-- Which migrations (db/sql/migrations/*.sql) have been applied to this database.
+-- ---------------------------------------------------------------------------
+create table app.schema_migrations (
+  name        text primary key,
+  sha256      text not null,
+  applied_at  timestamptz not null default now()
+);

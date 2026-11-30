@@ -3,8 +3,8 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, BadgeCheck, Phone, Send } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
 import { getChat } from '@/lib/portal/queries';
-import { sendMessage, submitReview } from '@/lib/portal/actions';
-import { Card, Field, Notice, StatusBadge, btnPrimary, inputCls } from '@/app/component/portal/ui';
+import { acceptApplication, rejectApplication, sendMessage, submitReview } from '@/lib/portal/actions';
+import { Card, Field, Notice, StatusBadge, btnGhost, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
 import ActionForm from '@/app/component/portal/ActionForm';
 import AutoRefresh from '@/app/component/portal/AutoRefresh';
@@ -25,6 +25,9 @@ export default async function ChatPage({
 
   const iAmStudent = user.id === chat.studentId;
   const backHref = iAmStudent ? `/student/posts/${chat.postId}` : '/tutor/applications';
+  // Whoever did NOT start the conversation answers it: a student answers a tutor's application,
+  // a tutor answers a student's invitation.
+  const iMustAnswer = chat.status === 'pending' && (chat.initiatedBy === 'tutor' ? iAmStudent : !iAmStudent);
 
   return (
     <div className="mx-auto max-w-2xl space-y-4">
@@ -46,6 +49,22 @@ export default async function ChatPage({
         </div>
         {chat.status === 'accepted' && chat.otherPhone && (
           <p className="mt-3 flex items-center gap-2 text-sm text-emerald-300"><Phone size={14} /> {chat.otherPhone}</p>
+        )}
+        {iMustAnswer && (
+          <div className="mt-4 flex flex-wrap gap-2" data-testid="answer-buttons">
+            <form action={acceptApplication}>
+              <input type="hidden" name="applicationId" value={chat.applicationId} />
+              <input type="hidden" name="back" value={`/chat/${chat.applicationId}`} />
+              <SubmitButton className={btnPrimary} confirm={iAmStudent ? 'Accept this tutor? Other applicants will be marked as not selected and this request will close.' : 'Accept this invitation? The request will close and you will see each other\'s phone numbers.'}>
+                {iAmStudent ? 'Accept tutor' : 'Accept invitation'}
+              </SubmitButton>
+            </form>
+            <form action={rejectApplication}>
+              <input type="hidden" name="applicationId" value={chat.applicationId} />
+              <input type="hidden" name="back" value={`/chat/${chat.applicationId}`} />
+              <SubmitButton className={btnGhost}>Decline</SubmitButton>
+            </form>
+          </div>
         )}
         {chat.status === 'pending' && (
           <p className="text-xs text-zinc-500 mt-3">

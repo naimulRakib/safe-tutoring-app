@@ -29,6 +29,8 @@ export type MyProfile = {
   tutorInstitution: string | null; bio: string | null; experienceYears: number | null;
   rateMin: number | null; rateMax: number | null; isVerified: boolean; isAvailable: boolean;
   subjectIds: number[];
+  // Location sharing (the coordinates themselves can never be read back, only whether they are set)
+  showOnMap: boolean; locationUpdatedAt: string | null;
 };
 
 export async function getMyProfile(userId: string): Promise<MyProfile | null> {
@@ -38,7 +40,8 @@ export async function getMyProfile(userId: string): Promise<MyProfile | null> {
            td.institution as "tutorInstitution", td.bio, td.experience_years as "experienceYears",
            td.rate_min as "rateMin", td.rate_max as "rateMax",
            coalesce(td.is_verified, false) as "isVerified", coalesce(td.is_available, true) as "isAvailable",
-           coalesce((select array_agg(ts.subject_id::int) from app.tutor_subjects ts where ts.tutor_id = p.id), '{}') as "subjectIds"
+           coalesce((select array_agg(ts.subject_id::int) from app.tutor_subjects ts where ts.tutor_id = p.id), '{}') as "subjectIds",
+           p.show_on_map as "showOnMap", p.location_updated_at as "locationUpdatedAt"
     from app.profiles p
     left join app.student_details sd on sd.profile_id = p.id
     left join app.tutor_details  td on td.profile_id = p.id
@@ -71,6 +74,7 @@ export async function listMyPosts(studentId: string): Promise<MyPost[]> {
 
 export type PostApplication = {
   id: string; tutorId: string; message: string | null; status: string; createdAt: string;
+  initiatedBy: 'tutor' | 'student'; // 'student' = the student invited this tutor
   tutorName: string | null; avgRating: number | null; reviewCount: number; isVerified: boolean;
   institution: string | null; phone: string | null;
 };
@@ -86,6 +90,7 @@ export async function getMyPost(studentId: string, postId: string) {
     // profiles, which row-level security only reveals for an ACCEPTED tutor.
     const applications = await rows<PostApplication>(tx, sql`
       select ap.id, ap.tutor_id as "tutorId", ap.message, ap.status, ap.created_at as "createdAt",
+             ap.initiated_by as "initiatedBy",
              pt.full_name as "tutorName", pt.avg_rating::float as "avgRating", coalesce(pt.review_count, 0) as "reviewCount",
              coalesce(pt.is_verified, false) as "isVerified", pt.institution,
              pr.phone
@@ -95,8 +100,15 @@ export async function getMyPost(studentId: string, postId: string) {
       where ap.post_id = ${postId}
       order by (ap.status = 'accepted') desc, (ap.status = 'pending') desc, ap.created_at`);
 
+    // Tutors scored against THIS request (map_for_me with the request id), best match first.
     const matching = post.status === 'open'
-      ? await rows<TutorCard>(tx, sql`select ${TUTOR_CARD_FIELDS} from app.matching_tutors_for_post(${postId}) pt`)
+      ? await rows<TutorCard>(tx, sql`
+          select ${TUTOR_CARD_FIELDS}, m.score, m.reasons, m.distance_km as "distanceKm"
+          from app.map_for_me(null, null, null, null, ${postId}::uuid) m
+          join app.public_tutors pt on pt.tutor_id = m.pin_id
+          where m.pin_kind = 'tutor'
+          order by m.score desc, m.distance_km asc nulls last
+          limit 12`)
       : [];
     return { post, applications, matching };
   });
@@ -107,6 +119,8 @@ export type TutorCard = {
   tutorId: string; fullName: string; gender: string | null; areaName: string | null; institution: string | null;
   bio: string | null; experienceYears: number | null; rateMin: number | null; rateMax: number | null;
   isVerified: boolean; subjectNames: string[]; avgRating: number | null; reviewCount: number;
+  // Present when the list is scored for the viewer (map and matching lists)
+  score?: number; reasons?: string[]; distanceKm?: number | null;
 };
 const TUTOR_CARD_FIELDS = sql`
   pt.tutor_id as "tutorId", pt.full_name as "fullName", pt.gender, pt.area_name as "areaName", pt.institution,
@@ -144,6 +158,7 @@ export type FeedPost = {
   postId: string; title: string; areaName: string; classLevel: string; daysPerWeek: number;
   budgetMin: number | null; budgetMax: number | null; tutorGender: string | null; details: string | null;
   createdAt: string; subjectNames: string[]; applicationCount: number;
+  score?: number; reasons?: string[]; distanceKm?: number | null;
 };
 const FEED_FIELDS = sql`
   op.post_id as "postId", op.title, op.area_name as "areaName", op.class_level as "classLevel",
@@ -151,8 +166,15 @@ const FEED_FIELDS = sql`
   op.tutor_gender as "tutorGender", op.details, op.created_at as "createdAt",
   op.subject_names as "subjectNames", op.application_count as "applicationCount"`;
 
+/** Open requests that fit this tutor, best match first (score out of 100, with the reasons). */
 export async function tutorFeed(tutorId: string): Promise<FeedPost[]> {
-  return withUser(tutorId, (tx) => rows<FeedPost>(tx, sql`select ${FEED_FIELDS} from app.matching_posts_for_me() op`));
+  return withUser(tutorId, (tx) => rows<FeedPost>(tx, sql`
+    select ${FEED_FIELDS}, m.score, m.reasons, m.distance_km as "distanceKm"
+    from app.map_for_me() m
+    join app.open_posts op on op.post_id = m.pin_id
+    where m.pin_kind = 'request'
+    order by m.score desc, m.distance_km asc nulls last, op.created_at desc
+    limit 50`));
 }
 
 export type TutorPostView = FeedPost & { status: string; myApplicationId: string | null; myApplicationStatus: string | null };
@@ -183,25 +205,59 @@ export async function getPostForTutor(tutorId: string, postId: string): Promise<
 
 export type MyApplication = {
   id: string; status: string; message: string | null; createdAt: string;
+  initiatedBy: 'tutor' | 'student'; // 'student' = a student invited me
   postId: string; postTitle: string; areaName: string; classLevel: string; postStatus: string;
 };
 
 export async function listMyApplications(tutorId: string): Promise<MyApplication[]> {
   return withUser(tutorId, (tx) => rows<MyApplication>(tx, sql`
-    select ap.id, ap.status, ap.message, ap.created_at as "createdAt",
+    select ap.id, ap.status, ap.message, ap.created_at as "createdAt", ap.initiated_by as "initiatedBy",
            tp.id as "postId", tp.title as "postTitle", a.name_en as "areaName",
            tp.class_level as "classLevel", tp.status as "postStatus"
     from app.applications ap
     join app.tuition_posts tp on tp.id = ap.post_id
     join app.areas a on a.id = tp.area_id
     where ap.tutor_id = ${tutorId}
-    order by (ap.status = 'accepted') desc, (ap.status = 'pending') desc, ap.created_at desc`));
+    order by (ap.status = 'pending' and ap.initiated_by = 'student') desc,   -- invitations waiting for me first
+             (ap.status = 'accepted') desc, (ap.status = 'pending') desc, ap.created_at desc`));
+}
+
+// ── map ────────────────────────────────────────────────────────────────────
+export type MapPin = {
+  kind: 'tutor' | 'request'; id: string; title: string; subtitle: string | null;
+  lat: number; lng: number;
+  exact: boolean;            // false = shown at the centre of the person's/request's AREA, not a precise spot
+  distanceKm: number | null; score: number; reasons: string[];
+  isVerified: boolean; avgRating: number | null; reviewCount: number;
+  rangeMin: number | null; rangeMax: number | null;   // tutor: fee range, request: budget range
+  subjectNames: string[]; areaName: string | null;
+};
+
+export type MapFilters = { lat?: number | null; lng?: number | null; radiusKm?: number | null; subjectId?: number | null };
+
+/** Everything on the map for this user: tutors for a student, requests for a tutor. */
+export async function mapPins(userId: string, f: MapFilters = {}): Promise<MapPin[]> {
+  return withUser(userId, (tx) => rows<MapPin>(tx, sql`
+    select pin_kind as kind, pin_id as id, pin_title as title, pin_subtitle as subtitle,
+           pin_lat as lat, pin_lng as lng, pin_exact as exact,
+           distance_km as "distanceKm", score, reasons,
+           is_verified as "isVerified", avg_rating::float as "avgRating", review_count as "reviewCount",
+           range_min as "rangeMin", range_max as "rangeMax", subject_names as "subjectNames", area_name as "areaName"
+    from app.map_for_me(${f.lat ?? null}::double precision, ${f.lng ?? null}::double precision,
+                        ${f.radiusKm ?? null}::double precision, ${f.subjectId ?? null}::smallint, null::uuid)`));
+}
+
+/** A student's open requests (for choosing which one to invite a tutor to). */
+export async function myOpenPosts(studentId: string): Promise<Array<{ id: string; title: string }>> {
+  return withUser(studentId, (tx) => rows<{ id: string; title: string }>(tx, sql`
+    select id, title from app.tuition_posts where student_id = ${studentId} and status = 'open' order by created_at desc`));
 }
 
 // ── chat ───────────────────────────────────────────────────────────────────
 export type ChatMessage = { id: string; senderId: string; body: string; createdAt: string };
 export type Chat = {
   applicationId: string; status: string; postId: string; postTitle: string; studentId: string; tutorId: string;
+  initiatedBy: 'tutor' | 'student';
   otherName: string; otherPhone: string | null; otherIsVerified: boolean;
   messages: ChatMessage[]; review: { rating: number; comment: string | null } | null;
   canChat: boolean; canReview: boolean;
@@ -211,9 +267,10 @@ export async function getChat(userId: string, applicationId: string): Promise<Ch
   return withUser(userId, async (tx) => {
     const head = await one<{
       applicationId: string; status: string; postId: string; postTitle: string; studentId: string; tutorId: string;
+      initiatedBy: 'tutor' | 'student';
     }>(tx, sql`
       select ap.id as "applicationId", ap.status, tp.id as "postId", tp.title as "postTitle",
-             tp.student_id as "studentId", ap.tutor_id as "tutorId"
+             tp.student_id as "studentId", ap.tutor_id as "tutorId", ap.initiated_by as "initiatedBy"
       from app.applications ap join app.tuition_posts tp on tp.id = ap.post_id
       where ap.id = ${applicationId} and app.is_party(ap.id)`);
     if (!head) return null;

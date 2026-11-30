@@ -5,6 +5,7 @@ import { saveProfile } from '@/lib/portal/actions';
 import { CLASS_LEVELS, CLASS_LEVEL_LABEL, CURRICULUMS, CURRICULUM_LABEL, GENDERS, GENDER_LABEL } from '@/lib/portal/labels';
 import { Card, Field, PageHeader, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
+import LocationCard from '@/app/component/portal/LocationCard';
 import ActionForm from '@/app/component/portal/ActionForm';
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -22,6 +23,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           ? 'Students find you by area and subject. A complete profile gets more requests.'
           : 'Tutors see this only after you accept them. Your phone number stays private until then.'}
       />
+      <div className="mb-6"><LocationCard role={me.role} sharing={me.showOnMap} since={me.locationUpdatedAt} /></div>
+
       <ActionForm action={saveProfile} className="space-y-6">
         <Card className="space-y-4">
           <Field label="Full name"><input name="fullName" defaultValue={me.fullName ?? ''} required minLength={2} maxLength={80} className={inputCls} /></Field>

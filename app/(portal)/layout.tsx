@@ -10,10 +10,12 @@ const NAV: Record<'student' | 'tutor', Array<{ href: string; label: string }>> =
     { href: '/student', label: 'My requests' },
     { href: '/student/posts/new', label: 'New request' },
     { href: '/tutors', label: 'Find tutors' },
+    { href: '/map', label: 'Map' },
     { href: '/profile', label: 'Profile' },
   ],
   tutor: [
     { href: '/tutor', label: 'Tuition feed' },
+    { href: '/map', label: 'Map' },
     { href: '/tutor/applications', label: 'My applications' },
     { href: '/profile', label: 'Profile' },
   ],

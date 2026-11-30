@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
 import { createClient } from '@/app/utils/supabase/server';
 import { withUser, one, friendlyError } from './db';
+import { mapPins, type MapPin } from './queries';
 import { CLASS_LEVELS, CURRICULUMS, GENDERS } from './labels';
 import type { FormState } from './form-state';
 
@@ -29,6 +30,10 @@ const optText = (fd: FormData, k: string) => text(fd, k) || null;
 const optInt = (fd: FormData, k: string) => {
   const v = text(fd, k).replace(/[,\s৳]/g, '');
   return v === '' ? null : Number(v);
+};
+const optFloat = (fd: FormData, k: string) => {
+  const v = text(fd, k);
+  return v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
 };
 const ids = (fd: FormData, k: string) =>
   [...new Set(fd.getAll(k).map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0))];
@@ -189,6 +194,9 @@ const postSchema = z.object({
   tutorGender: enumOrNull(GENDERS),
   details: z.string().max(2000, 'Details can be at most 2000 characters.').nullable(),
   subjectIds: z.array(z.number().int().positive()).min(1, 'Choose at least one subject.'),
+  // Optional exact tutoring place. Left empty, tutors only ever see the area.
+  lat: z.number().min(20.5).max(26.7).nullable(),
+  lng: z.number().min(88).max(92.7).nullable(),
 }).refine((v) => v.budgetMin == null || v.budgetMax == null || v.budgetMin <= v.budgetMax, {
   message: 'Minimum budget cannot be higher than the maximum.', path: ['budgetMax'],
 });
@@ -200,6 +208,7 @@ export async function createPost(prev: FormState, fd: FormData): Promise<FormSta
       title: text(fd, 'title'), areaId: optInt(fd, 'areaId') ?? 0, classLevel: fd.get('classLevel'),
       daysPerWeek: optInt(fd, 'daysPerWeek') ?? 0, budgetMin: optInt(fd, 'budgetMin'), budgetMax: optInt(fd, 'budgetMax'),
       tutorGender: fd.get('tutorGender'), details: optText(fd, 'details'), subjectIds: ids(fd, 'subjectIds'),
+      lat: optFloat(fd, 'lat'), lng: optFloat(fd, 'lng'),
     });
 
     const postId = await withUser(user.id, async (tx) => {
@@ -214,6 +223,9 @@ export async function createPost(prev: FormState, fd: FormData): Promise<FormSta
         returning id`);
       for (const subjectId of v.subjectIds) {
         await tx.execute(sql`insert into app.post_subjects (post_id, subject_id) values (${created!.id}, ${subjectId})`);
+      }
+      if (v.lat != null && v.lng != null) {
+        await tx.execute(sql`select app.set_post_location(${created!.id}::uuid, ${v.lat}::double precision, ${v.lng}::double precision)`);
       }
       return created!.id;
     });
@@ -296,5 +308,74 @@ export async function submitReview(prev: FormState, fd: FormData): Promise<FormS
     const comment = z.string().max(1000, 'Comment can be at most 1000 characters.').parse(text(fd, 'comment'));
     await withUser(user.id, (tx) => tx.execute(sql`
       insert into app.reviews (application_id, rating, comment) values (${id}, ${rating}, ${comment || null})`));
+  });
+}
+
+// ── map and location ───────────────────────────────────────────────────────
+const point = z.object({
+  lat: z.number().min(20.5, 'That location is outside Bangladesh.').max(26.7, 'That location is outside Bangladesh.'),
+  lng: z.number().min(88, 'That location is outside Bangladesh.').max(92.7, 'That location is outside Bangladesh.'),
+});
+
+export type LocationResult = { ok: true } | { ok: false; error: string };
+
+/** The user chose "Share my location on the map". Only ever saves the caller's OWN location. */
+export async function shareMyLocation(lat: number, lng: number): Promise<LocationResult> {
+  try {
+    const user = await requireUser();
+    const p = point.parse({ lat, lng });
+    await withUser(user.id, (tx) => tx.execute(sql`select app.set_my_location(${p.lat}::double precision, ${p.lng}::double precision)`));
+    refreshAfterWrite();
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof AuthError) return { ok: false, error: 'Please sign in first.' };
+    return { ok: false, error: err instanceof z.ZodError ? (err.issues[0]?.message ?? 'That location is not valid.') : friendlyError(err) };
+  }
+}
+
+/** Stop sharing: the stored coordinates are deleted, not just hidden. */
+export async function hideMyLocation(): Promise<LocationResult> {
+  try {
+    const user = await requireUser();
+    await withUser(user.id, (tx) => tx.execute(sql`select app.hide_my_location()`));
+    refreshAfterWrite();
+    return { ok: true };
+  } catch (err) {
+    if (err instanceof AuthError) return { ok: false, error: 'Please sign in first.' };
+    return { ok: false, error: friendlyError(err) };
+  }
+}
+
+const mapFilters = z.object({
+  lat: z.number().min(20.5).max(26.7).nullable().optional(),
+  lng: z.number().min(88).max(92.7).nullable().optional(),
+  radiusKm: z.number().min(0.5).max(200).nullable().optional(),
+  subjectId: z.number().int().positive().nullable().optional(),
+});
+
+/** Re-fetch the map for new filters or a new centre (read-only). */
+export async function fetchMapPins(filters: z.input<typeof mapFilters>): Promise<{ pins: MapPin[] } | { error: string }> {
+  try {
+    const user = await requireUser();
+    const f = mapFilters.parse(filters);
+    return { pins: await mapPins(user.id, f) };
+  } catch (err) {
+    if (err instanceof AuthError) return { error: 'Please sign in first.' };
+    return { error: err instanceof z.ZodError ? 'Those map filters are not valid.' : friendlyError(err) };
+  }
+}
+
+// ── two-way contact ────────────────────────────────────────────────────────
+/** A student invites a tutor to one of their open requests, with a first message; opens the chat. */
+export async function inviteTutor(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, '/student', async () => {
+    const user = await requireUser({ role: 'student' });
+    const postId = uuid.parse(text(fd, 'postId'));
+    const tutorId = uuid.parse(text(fd, 'tutorId'));
+    const message = z.string().trim().min(1, 'Please write a short message to the tutor.').max(1000, 'Message can be at most 1000 characters.')
+      .parse(text(fd, 'message'));
+    const row = await withUser(user.id, (tx) => one<{ id: string }>(tx, sql`
+      select app.invite_tutor(${postId}::uuid, ${tutorId}::uuid, ${message}) as id`));
+    return `/chat/${row!.id}`;
   });
 }
