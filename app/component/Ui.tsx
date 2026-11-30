@@ -65,7 +65,7 @@ export default function HomeUI({ featured = [] }: { featured?: TutorCard[] }) {
               <h2 className="text-xl font-bold">Tutors on ScholarGrid</h2>
               <Link href="/tutors" className="text-sm text-emerald-400 hover:text-emerald-300 font-semibold">See all tutors →</Link>
             </div>
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {featured.map((t) => <TutorCardView key={t.tutorId} tutor={t} />)}
             </div>
           </section>

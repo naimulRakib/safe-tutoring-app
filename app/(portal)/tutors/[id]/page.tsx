@@ -17,7 +17,7 @@ export default async function TutorProfilePage({ params }: { params: Promise<{ i
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <Card>
-        <h1 className="text-2xl font-black tracking-tight flex items-center gap-2">
+        <h1 className="text-2xl font-black tracking-tight flex items-center gap-2 break-words">
           {tutor.fullName}
           {tutor.isVerified && <BadgeCheck className="text-emerald-400" size={22} aria-label="Verified" />}
         </h1>
