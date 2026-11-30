@@ -42,7 +42,7 @@ export default async function TutorsPage({ searchParams }: { searchParams: Promi
       {tutors.length === 0 ? (
         <EmptyState title="No tutors found" body="Try a different area or subject, or remove a filter." />
       ) : (
-        <div className="grid sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {tutors.map((t) => <TutorCardView key={t.tutorId} tutor={t} />)}
         </div>
       )}

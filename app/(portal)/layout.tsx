@@ -58,7 +58,10 @@ export default async function PortalLayout({ children }: { children: ReactNode }
           )}
         </div>
       </header>
-      <main className="max-w-5xl mx-auto px-4 py-8">{children}</main>
+      {/* overflow-wrap:anywhere is inherited by everything inside, so a long unbroken
+          string a user typed (a link, a name, a title) wraps instead of stretching the
+          page wider than a phone screen. break-words alone does not do this in flex rows. */}
+      <main className="max-w-5xl mx-auto px-4 py-8 [overflow-wrap:anywhere]">{children}</main>
     </div>
   );
 }

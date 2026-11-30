@@ -29,8 +29,8 @@ export default async function StudentPostPage({
 
       <Card>
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-black tracking-tight">{post.title}</h1>
+          <div className="min-w-0">
+            <h1 className="text-2xl font-black tracking-tight break-words min-w-0">{post.title}</h1>
             <p className="text-zinc-400 text-sm mt-1">
               {post.areaName} · {CLASS_LEVEL_LABEL[post.classLevel as keyof typeof CLASS_LEVEL_LABEL]} · {post.daysPerWeek} days/week · {budget(post.budgetMin, post.budgetMax)} · posted {timeAgo(post.createdAt)}
             </p>
@@ -112,7 +112,7 @@ export default async function StudentPostPage({
         <section>
           <h2 className="text-lg font-bold">Tutors who match this request</h2>
           <p className="text-sm text-zinc-400 mb-3">They can see your request in their feed. Open a profile to learn more.</p>
-          <div className="grid sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {matching.slice(0, 6).map((t) => <TutorCardView key={t.tutorId} tutor={t} />)}
           </div>
         </section>
