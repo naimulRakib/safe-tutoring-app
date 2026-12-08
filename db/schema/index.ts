@@ -7,7 +7,7 @@
  */
 
 import {
-  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType,
+  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType, date, time,
 } from 'drizzle-orm/pg-core';
 
 export const app = pgSchema('app');
@@ -30,6 +30,7 @@ export const alertStatus = app.enum('alert_status', ['active', 'resolved']);
 export const sessionKind = app.enum('session_kind', ['demo', 'regular']);
 export const sessionStatus = app.enum('session_status', ['scheduled', 'in_progress', 'completed', 'cancelled']);
 export const verificationKind = app.enum('verification_kind', ['student_id', 'certificate']);
+export const agreementStatus = app.enum('agreement_status', ['proposed', 'active', 'declined', 'withdrawn', 'ended']);
 export const verificationStatus = app.enum('verification_status', ['pending', 'approved', 'rejected']);
 
 export const areas = app.table('areas', {
@@ -164,6 +165,28 @@ export const classSessions = app.table('class_sessions', {
   completedAt: timestamp('completed_at', { withTimezone: true }),
   createdBy: uuid('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  agreementId: uuid('agreement_id'), // set when the class was put on the calendar by an agreement
+});
+
+/** What the student and tutor agreed. Changed only through propose/respond/end_agreement(). */
+export const agreements = app.table('agreements', {
+  id: uuid('id').primaryKey(),
+  applicationId: uuid('application_id').notNull(),
+  tutorId: uuid('tutor_id').notNull(),
+  studentId: uuid('student_id').notNull(),
+  monthlyFee: integer('monthly_fee').notNull(),             // taka
+  days: smallint('days').array().notNull(),                 // 0 = Sunday ... 6 = Saturday
+  classTime: time('class_time').notNull(),                  // Dhaka time
+  durationMinutes: smallint('duration_minutes').notNull(),
+  startDate: date('start_date').notNull(),
+  notes: text('notes'),
+  status: agreementStatus('status').notNull(),
+  proposedBy: uuid('proposed_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  endedBy: uuid('ended_by'),
+  endReason: text('end_reason'),
 });
 
 export const safetyAlerts = app.table('safety_alerts', {
@@ -198,3 +221,4 @@ export type TuitionPost = typeof tuitionPosts.$inferSelect;
 export type Application = typeof applications.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Review = typeof reviews.$inferSelect;
+export type Agreement = typeof agreements.$inferSelect;

@@ -7,7 +7,7 @@
  */
 import 'server-only';
 import { sql } from 'drizzle-orm';
-import { withUser, rows, one } from './db';
+import { withUser, rows, one, type Tx } from './db';
 
 // ── shared lookups (public reference data) ─────────────────────────────────
 export type Option = { id: number; name: string };
@@ -290,7 +290,21 @@ export type ClassSession = {
 
 /** My classes (all of them, or those of one conversation), soonest first. The check-in code is never selectable. */
 export async function myClasses(userId: string, applicationId?: string): Promise<ClassSession[]> {
-  return withUser(userId, (tx) => rows<ClassSession>(tx, sql`
+  return withUser(userId, (tx) => classesIn(tx, userId, applicationId));
+}
+
+/** Classes AND agreements in one database round trip (the chat and classes pages need both). */
+export async function myClassesAndAgreements(userId: string, applicationId?: string): Promise<{ classes: ClassSession[]; agreements: Agreement[] }> {
+  return withUser(userId, async (tx) => {
+    const classes = await classesIn(tx, userId, applicationId);   // first: it tops up the calendar
+    return { classes, agreements: await agreementsIn(tx, userId, applicationId) };
+  });
+}
+
+async function classesIn(tx: Tx, userId: string, applicationId?: string): Promise<ClassSession[]> {
+    // Agreements put their weekly classes on the calendar 4 weeks ahead; top that up first.
+    await tx.execute(sql`select app.sync_my_agreement_classes()`);
+    return rows<ClassSession>(tx, sql`
     select cs.id, cs.application_id as "applicationId", tp.title as "postTitle", pr.full_name as "partnerName",
            (tp.student_id = ${userId}) as "iAmStudent",
            cs.scheduled_at as "scheduledAt", cs.ends_at as "endsAt", cs.duration_minutes as "durationMinutes",
@@ -301,7 +315,53 @@ export async function myClasses(userId: string, applicationId?: string): Promise
     left join app.profiles pr on pr.id = case when tp.student_id = ${userId} then a.tutor_id else tp.student_id end
     where ${applicationId ? sql`cs.application_id = ${applicationId}::uuid` : sql`true`}
     order by cs.scheduled_at asc
-    limit 200`));
+    limit 200`);
+}
+
+// ── agreements ─────────────────────────────────────────────────────────────
+export type AgreementStatus = 'proposed' | 'active' | 'declined' | 'withdrawn' | 'ended';
+export type Agreement = {
+  id: string; applicationId: string; status: AgreementStatus; postTitle: string; partnerName: string | null;
+  iAmStudent: boolean; proposedByMe: boolean; endedByMe: boolean;
+  monthlyFee: number; days: number[]; classTime: string; durationMinutes: number; startDate: string; notes: string | null;
+  createdAt: string; endedAt: string | null; endReason: string | null;
+  heldThisMonth: number; plannedThisMonth: number; nextClassAt: string | null;
+};
+
+/**
+ * My agreements (of one conversation, or all), newest first. "This month" is the
+ * Dhaka calendar month; planned = classes on the calendar this month that were
+ * not cancelled.
+ */
+export async function myAgreements(userId: string, applicationId?: string): Promise<Agreement[]> {
+  return withUser(userId, (tx) => agreementsIn(tx, userId, applicationId));
+}
+
+function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<Agreement[]> {
+  return rows<Agreement>(tx, sql`
+    select g.id, g.application_id as "applicationId", g.status, tp.title as "postTitle", pr.full_name as "partnerName",
+           (g.student_id = ${userId}) as "iAmStudent", (g.proposed_by = ${userId}) as "proposedByMe",
+           (g.ended_by is not distinct from ${userId}::uuid) as "endedByMe",
+           g.monthly_fee as "monthlyFee", g.days::int[] as days, to_char(g.class_time, 'HH24:MI') as "classTime",
+           g.duration_minutes as "durationMinutes", to_char(g.start_date, 'YYYY-MM-DD') as "startDate", g.notes,
+           g.created_at as "createdAt", g.ended_at as "endedAt", g.end_reason as "endReason",
+           coalesce(m.held, 0)::int as "heldThisMonth", coalesce(m.planned, 0)::int as "plannedThisMonth",
+           (select min(cs.scheduled_at) from app.class_sessions cs
+             where cs.agreement_id = g.id and cs.status = 'scheduled' and cs.scheduled_at > now()) as "nextClassAt"
+    from app.agreements g
+    join app.applications a on a.id = g.application_id
+    join app.tuition_posts tp on tp.id = a.post_id
+    left join app.profiles pr on pr.id = case when g.student_id = ${userId} then g.tutor_id else g.student_id end
+    left join lateral (
+      select count(*) filter (where cs.status = 'completed') as held,
+             count(*) filter (where cs.status <> 'cancelled') as planned
+        from app.class_sessions cs
+       where cs.agreement_id = g.id
+         and date_trunc('month', cs.scheduled_at at time zone 'Asia/Dhaka') = date_trunc('month', now() at time zone 'Asia/Dhaka')
+    ) m on true
+    where ${applicationId ? sql`g.application_id = ${applicationId}::uuid` : sql`true`}
+    order by (g.status in ('proposed', 'active')) desc, g.created_at desc
+    limit 50`);
 }
 
 // ── SOS ────────────────────────────────────────────────────────────────────

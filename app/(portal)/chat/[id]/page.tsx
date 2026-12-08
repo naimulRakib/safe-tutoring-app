@@ -2,13 +2,15 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, BadgeCheck, Phone, Send } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
-import { getChat, myClasses } from '@/lib/portal/queries';
+import { getChat, myClassesAndAgreements } from '@/lib/portal/queries';
 import { acceptApplication, rejectApplication, sendMessage, submitReview } from '@/lib/portal/actions';
 import { Card, Field, Notice, StatusBadge, btnGhost, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
 import ActionForm from '@/app/component/portal/ActionForm';
 import AutoRefresh from '@/app/component/portal/AutoRefresh';
 import ClassesPanel from '@/app/component/portal/ClassesPanel';
+import AgreementCard from '@/app/component/portal/AgreementCard';
+import { serverNow } from '@/lib/portal/time';
 
 const time = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -25,7 +27,15 @@ export default async function ChatPage({
   if (!chat) notFound();
 
   const iAmStudent = user.id === chat.studentId;
-  const classes = chat.status === 'accepted' ? await myClasses(user.id, chat.applicationId) : [];
+  const accepted = chat.status === 'accepted';
+  const { classes, agreements } = accepted
+    ? await myClassesAndAgreements(user.id, chat.applicationId)
+    : { classes: [], agreements: [] };
+  // An agreement fills the calendar 4 weeks ahead; here show what matters now, the rest is on /classes.
+  const now = serverNow();
+  const isUpcoming = (c: (typeof classes)[number]) => (c.status === 'scheduled' || c.status === 'in_progress') && new Date(c.endsAt).getTime() + 3600_000 >= now;
+  const shownClasses = [...classes.filter((c) => !isUpcoming(c)).slice(-3), ...classes.filter(isUpcoming).slice(0, 4)];
+  const hiddenClasses = classes.length - shownClasses.length;
   const backHref = iAmStudent ? `/student/posts/${chat.postId}` : '/tutor/applications';
   // Whoever did NOT start the conversation answers it: a student answers a tutor's application,
   // a tutor answers a student's invitation.
@@ -104,10 +114,20 @@ export default async function ChatPage({
         <p className="text-center text-sm text-zinc-500">This conversation is closed.</p>
       )}
 
-      {chat.status === 'accepted' && (
+      {accepted && (
+        <section className="pt-2">
+          <h2 className="font-bold mb-3">Agreement</h2>
+          <AgreementCard agreements={agreements} applicationId={chat.applicationId} partnerName={chat.otherName ?? 'The other person'} back={`/chat/${chat.applicationId}`} />
+        </section>
+      )}
+
+      {accepted && (
         <section className="pt-2">
           <h2 className="font-bold mb-3">Classes</h2>
-          <ClassesPanel classes={classes} back={`/chat/${chat.applicationId}`} applicationId={chat.applicationId} />
+          <ClassesPanel classes={shownClasses} back={`/chat/${chat.applicationId}`} applicationId={chat.applicationId} />
+          {hiddenClasses > 0 && (
+            <p className="text-sm text-zinc-400 mt-3"><Link href="/classes" className="underline hover:text-white">See all {classes.length} classes</Link> on My classes.</p>
+          )}
         </section>
       )}
 
