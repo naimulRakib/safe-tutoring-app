@@ -16,6 +16,7 @@ const tutor: TutorCard = {
   subjectNames: ['Mathematics', 'Physics'],
   avgRating: 4.5,
   reviewCount: 2,
+  classesTaught: 3,
 };
 
 describe('HomeUI (landing page)', () => {

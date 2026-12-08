@@ -6,7 +6,7 @@
 
 They are in a database section (a *schema*) called **`app`**, not Supabase's default `public`.
 In the Supabase dashboard open **Table Editor**, and in the schema dropdown at the top-left choose **`app`**:
-all 12 tables, their columns and the data appear there.
+all 16 tables, their columns and the data appear there.
 
 (`auth.users` is Supabase's own login table; every `app.profiles` row has the same id as a login.)
 
@@ -18,18 +18,27 @@ An arrow reads "one … has many …". Open it in any Markdown viewer that suppo
 erDiagram
   TUITION_POSTS ||--o{ APPLICATIONS : "post_id"
   TUTOR_DETAILS ||--o{ APPLICATIONS : "tutor_id"
+  APPLICATIONS ||--o{ CLASS_SESSIONS : "application_id"
+  PROFILES ||--o{ CLASS_SESSIONS : "created_by"
+  APPLICATIONS ||--o{ CLASS_SESSIONS : "tutor_id"
   APPLICATIONS ||--o{ MESSAGES : "application_id"
   PROFILES ||--o{ MESSAGES : "sender_id"
   TUITION_POSTS ||--o{ POST_SUBJECTS : "post_id"
   SUBJECTS ||--o{ POST_SUBJECTS : "subject_id"
   AREAS ||--o{ PROFILES : "area_id"
   APPLICATIONS ||--o{ REVIEWS : "application_id"
+  PROFILES ||--o{ SAFETY_ALERTS : "resolved_by"
+  CLASS_SESSIONS ||--o{ SAFETY_ALERTS : "session_id"
+  PROFILES ||--o{ SAFETY_ALERTS : "user_id"
+  SAFETY_ALERTS ||--o{ SAFETY_PINGS : "alert_id"
   PROFILES ||--o{ STUDENT_DETAILS : "profile_id"
   AREAS ||--o{ TUITION_POSTS : "area_id"
   STUDENT_DETAILS ||--o{ TUITION_POSTS : "student_id"
   PROFILES ||--o{ TUTOR_DETAILS : "profile_id"
   SUBJECTS ||--o{ TUTOR_SUBJECTS : "subject_id"
   TUTOR_DETAILS ||--o{ TUTOR_SUBJECTS : "tutor_id"
+  PROFILES ||--o{ VERIFICATION_REQUESTS : "reviewed_by"
+  TUTOR_DETAILS ||--o{ VERIFICATION_REQUESTS : "tutor_id"
 ```
 
 The whole app in one line: **a student posts a request (`tuition_posts`) → a tutor applies, or the student invites a tutor (`applications`) → they chat (`messages`) → whoever did not start it accepts → phone numbers unlock → the student leaves a review (`reviews`).**
@@ -69,6 +78,28 @@ The 48 Dhaka areas, each with its centre point (lat/lng). Used for "my area" and
 | `lat` | double precision | yes | Centre of the area, used as a fallback map position. |
 | `lng` | double precision | yes | Centre of the area, used as a fallback map position. |
 
+### `class_sessions`
+
+A scheduled class between a tutor and a student (after the tutor was accepted): time, length, demo or regular, and its status. Attendance is proved by a 4-digit code the student shows and the tutor types; only a hash of the code is stored.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `application_id` | uuid | yes | links to `applications.id` |
+| `tutor_id` | uuid | yes | links to `applications.tutor_id`. The tutor of the application; no two active classes of one tutor can overlap. |
+| `scheduled_at` | timestamp with time zone | yes |  |
+| `ends_at` | timestamp with time zone | yes |  |
+| `duration_minutes` | smallint | yes |  |
+| `kind` | session_kind |  |  |
+| `status` | session_status |  | scheduled, in_progress (student started it), completed or cancelled. Changes only through the class functions. "Missed" is worked out when shown (scheduled and already over). |
+| `code_hash` | text |  | Hash of the check-in code (never the code itself). Not readable by users. |
+| `code_attempts` | smallint |  | Wrong codes entered so far; after 5 the code stops working. Not readable by users. |
+| `started_at` | timestamp with time zone |  |  |
+| `checked_in_at` | timestamp with time zone |  |  |
+| `completed_at` | timestamp with time zone |  |  |
+| `created_by` | uuid | yes | links to `profiles.id` |
+| `created_at` | timestamp with time zone |  |  |
+
 ### `messages`
 
 Chat messages. Every message belongs to one application, so only the two people involved can see it.
@@ -107,6 +138,9 @@ One row per account (same id as the Supabase login). Holds the name, phone, area
 | `location` | geography |  | Exact GPS point, only if the user chose "Share my location". Nobody can read this column directly; it is only returned by map_for_me(). |
 | `show_on_map` | boolean |  | The consent switch for the location above. Users cannot set it directly, only through set_my_location() / hide_my_location(). |
 | `location_updated_at` | timestamp with time zone |  | When the location was last shared. |
+| `is_admin` | boolean |  | Admins can review tutor documents and see SOS alerts. Nobody can set this through the app; the owner runs `npm run admin:grant -- email`. |
+| `emergency_name` | text |  | Private: someone to reach if the person presses SOS. Not readable by anyone, only through my_emergency_contact() and the admin SOS feed. |
+| `emergency_phone` | text |  | Private, see emergency_name. |
 
 ### `reviews`
 
@@ -119,6 +153,32 @@ A student's rating (1–5) and comment for a tutor, written after accepting. One
 | `rating` | smallint | yes | 1 to 5. |
 | `comment` | text |  |  |
 | `created_at` | timestamp with time zone |  |  |
+
+### `safety_alerts`
+
+An SOS raised by a signed-in person: who, when, whether it is still active, and who closed it. One active alert per person.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `user_id` | uuid | yes | links to `profiles.id` |
+| `session_id` | uuid |  | links to `class_sessions.id` |
+| `status` | alert_status |  | active or resolved. |
+| `note` | text |  |  |
+| `created_at` | timestamp with time zone |  |  |
+| `resolved_at` | timestamp with time zone |  |  |
+| `resolved_by` | uuid |  | links to `profiles.id` |
+
+### `safety_pings`
+
+The positions sent while an SOS is active (a new one every few seconds). Nobody can read this table directly; admins use admin_alert_trail().
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | bigint | yes | primary key |
+| `alert_id` | uuid | yes | links to `safety_alerts.id` |
+| `location` | geography | yes |  |
+| `recorded_at` | timestamp with time zone |  |  |
 
 ### `schema_migrations`
 
@@ -197,6 +257,22 @@ Which subjects each tutor teaches (many-to-many between tutors and subjects).
 | `tutor_id` | uuid | yes | primary key. links to `tutor_details.profile_id` |
 | `subject_id` | smallint | yes | primary key. links to `subjects.id` |
 
+### `verification_requests`
+
+A tutor's request to be verified: which kind of document, where the file is (in the private "verification" storage bucket), and the admin's decision and reason. One waiting request per tutor.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `tutor_id` | uuid | yes | links to `tutor_details.profile_id` |
+| `kind` | verification_kind | yes |  |
+| `document_path` | text | yes | File path in the private "verification" bucket; must be inside the tutor's own folder. |
+| `status` | verification_status |  | pending, approved or rejected. Changes only through review_verification() (admins). |
+| `note` | text |  |  |
+| `created_at` | timestamp with time zone |  |  |
+| `reviewed_by` | uuid |  | links to `profiles.id` |
+| `reviewed_at` | timestamp with time zone |  |  |
+
 ## Views (safe read-only lists)
 
 - **`open_posts`**: Open requests as tutors see them: area only, no student name or location.
@@ -206,25 +282,41 @@ Which subjects each tutor teaches (many-to-many between tutors and subjects).
 ## Functions (the only way to change protected things)
 
 - **`accept_application`**: Accept a pending application or invitation. Only the person who did NOT start it may. Closes the request and declines the others.
+- **`add_sos_ping`**: Add a position to my active alert (at most one every 4 seconds).
+- **`admin_alert_trail`**: Admin: the path of positions of one alert.
+- **`admin_sos_feed`**: Admin: active alerts and those closed in the last 24 hours, with name, phone, emergency contact and last position.
+- **`admin_verification_queue`**: Admin: the verification requests waiting for a decision.
 - **`applied_to_post`**: Helper for security rules: did I apply to / get invited to this request?
 - **`budget_fit`**: Internal: do a request budget and a tutor fee overlap?
 - **`can_chat`**: Helper for security rules: may I send a message in this application (pending or accepted)?
 - **`can_review`**: Helper for security rules: am I the student of an accepted application?
+- **`cancel_class`**: Either person cancels a class nobody has checked in to.
+- **`check_in`**: The tutor enters the code. A wrong code is counted and remembered; after 5 wrong codes it stops working until the student shows a new one.
 - **`close_post`**: A student closes their own request; anyone still waiting is marked not selected.
+- **`complete_class`**: The student confirms the class is finished (the tutor can only do so 2 hours after it was due to end).
 - **`handle_new_user`**: Runs when someone signs up: creates their profile (role and name from signup) and the student or tutor details row.
 - **`hide_my_location`**: Stop sharing and delete my stored location.
 - **`invite_tutor`**: A student invites a tutor to one of their open requests, with a first message.
+- **`is_admin`**: Is the signed-in person an admin? Used by the security rules.
 - **`is_connected`**: Helper for security rules: do I have an accepted application with this person? (unlocks phone numbers)
 - **`is_party`**: Helper for security rules: am I one of the two people in this application?
 - **`map_for_me`**: The map and matching: tutors for a student, requests for a tutor, each with a score, reasons and distance. The only way to read locations.
 - **`match_reasons`**: Internal: the plain-words reasons shown next to a score.
 - **`match_score`**: Internal: the 0–100 score (subjects 35, distance 25, budget 20, verified 10, rating 10).
+- **`my_active_sos`**: Do I have an active alert? (so the SOS bar survives moving between pages)
+- **`my_emergency_contact`**: My own emergency contact. Returns only the caller's own.
 - **`owns_post`**: Helper for security rules: is this my request?
 - **`post_is_open`**: Helper for security rules: is this request still open?
 - **`pt`**: Internal: builds a map point from a latitude and longitude.
 - **`reject_application`**: Decline a pending application or invitation (only the person who did not start it).
+- **`resolve_sos`**: Close an alert: the person ("I am safe") or an admin.
+- **`review_verification`**: Admin approves or rejects a verification request. Approving gives the tutor the verified badge. The only way is_verified changes.
+- **`schedule_class`**: Either person schedules a class once the tutor is accepted. Refuses past times, overlaps with another class of the tutor, and a second demo class.
+- **`set_emergency_contact`**: Save my emergency contact (name and phone).
 - **`set_my_location`**: Share my exact location on the map (only my own row; must be inside Bangladesh).
 - **`set_post_location`**: Attach (or clear) the exact tutoring place on my own request.
+- **`start_class`**: The student starts the class and gets a 4-digit code (shown once; only its hash is stored). Allowed from 30 minutes before to an hour after.
+- **`start_sos`**: Raise an SOS with a first position (inside Bangladesh). Pressing again does not create a second alert.
 - **`withdraw_application`**: Take back an application or invitation you started.
 
 ## Changing the database

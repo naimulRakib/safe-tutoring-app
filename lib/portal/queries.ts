@@ -119,6 +119,7 @@ export type TutorCard = {
   tutorId: string; fullName: string; gender: string | null; areaName: string | null; institution: string | null;
   bio: string | null; experienceYears: number | null; rateMin: number | null; rateMax: number | null;
   isVerified: boolean; subjectNames: string[]; avgRating: number | null; reviewCount: number;
+  classesTaught: number;
   // Present when the list is scored for the viewer (map and matching lists)
   score?: number; reasons?: string[]; distanceKm?: number | null;
 };
@@ -126,7 +127,7 @@ const TUTOR_CARD_FIELDS = sql`
   pt.tutor_id as "tutorId", pt.full_name as "fullName", pt.gender, pt.area_name as "areaName", pt.institution,
   pt.bio, pt.experience_years as "experienceYears", pt.rate_min as "rateMin", pt.rate_max as "rateMax",
   pt.is_verified as "isVerified", pt.subject_names as "subjectNames",
-  pt.avg_rating::float as "avgRating", pt.review_count as "reviewCount"`;
+  pt.avg_rating::float as "avgRating", pt.review_count as "reviewCount", pt.classes_taught as "classesTaught"`;
 
 export async function searchTutors(viewerId: string | null, f: { areaId?: number; subjectId?: number; verifiedOnly?: boolean }) {
   return withUser(viewerId, (tx) => rows<TutorCard>(tx, sql`
@@ -251,6 +252,99 @@ export async function mapPins(userId: string, f: MapFilters = {}): Promise<MapPi
 export async function myOpenPosts(studentId: string): Promise<Array<{ id: string; title: string }>> {
   return withUser(studentId, (tx) => rows<{ id: string; title: string }>(tx, sql`
     select id, title from app.tuition_posts where student_id = ${studentId} and status = 'open' order by created_at desc`));
+}
+
+// ── verification ───────────────────────────────────────────────────────────
+export type MyVerification = {
+  status: 'pending' | 'approved' | 'rejected'; kind: 'student_id' | 'certificate';
+  note: string | null; createdAt: string;
+} | null;
+
+/** My most recent verification request (if any). */
+export async function myVerification(tutorId: string): Promise<MyVerification> {
+  return withUser(tutorId, (tx) => one<NonNullable<MyVerification>>(tx, sql`
+    select status, kind, note, created_at as "createdAt" from app.verification_requests
+    where tutor_id = ${tutorId} order by created_at desc limit 1`));
+}
+
+export type QueueItem = {
+  requestId: string; tutorId: string; tutorName: string; institution: string | null;
+  kind: 'student_id' | 'certificate'; documentPath: string; createdAt: string;
+};
+
+/** Admin: requests waiting for a decision. */
+export async function verificationQueue(adminId: string): Promise<QueueItem[]> {
+  return withUser(adminId, (tx) => rows<QueueItem>(tx, sql`
+    select request_id as "requestId", tutor_id as "tutorId", tutor_name as "tutorName", institution,
+           kind, document_path as "documentPath", created_at as "createdAt"
+    from app.admin_verification_queue()`));
+}
+
+// ── classes ────────────────────────────────────────────────────────────────
+export type ClassSession = {
+  id: string; applicationId: string; postTitle: string; partnerName: string | null; iAmStudent: boolean;
+  scheduledAt: string; endsAt: string; durationMinutes: number; kind: 'demo' | 'regular';
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+  startedAt: string | null; checkedInAt: string | null; completedAt: string | null;
+};
+
+/** My classes (all of them, or those of one conversation), soonest first. The check-in code is never selectable. */
+export async function myClasses(userId: string, applicationId?: string): Promise<ClassSession[]> {
+  return withUser(userId, (tx) => rows<ClassSession>(tx, sql`
+    select cs.id, cs.application_id as "applicationId", tp.title as "postTitle", pr.full_name as "partnerName",
+           (tp.student_id = ${userId}) as "iAmStudent",
+           cs.scheduled_at as "scheduledAt", cs.ends_at as "endsAt", cs.duration_minutes as "durationMinutes",
+           cs.kind, cs.status, cs.started_at as "startedAt", cs.checked_in_at as "checkedInAt", cs.completed_at as "completedAt"
+    from app.class_sessions cs
+    join app.applications a on a.id = cs.application_id
+    join app.tuition_posts tp on tp.id = a.post_id
+    left join app.profiles pr on pr.id = case when tp.student_id = ${userId} then a.tutor_id else tp.student_id end
+    where ${applicationId ? sql`cs.application_id = ${applicationId}::uuid` : sql`true`}
+    order by cs.scheduled_at asc
+    limit 200`));
+}
+
+// ── SOS ────────────────────────────────────────────────────────────────────
+export async function mySos(userId: string): Promise<{ alertId: string; startedAt: string } | null> {
+  return withUser(userId, (tx) => one<{ alertId: string; startedAt: string }>(tx, sql`
+    select alert_id as "alertId", started_at as "startedAt" from app.my_active_sos()`));
+}
+
+/** Everything the always-visible SOS button needs, in ONE database round trip (it is on every page). */
+export async function sosStatus(userId: string): Promise<{ alertId: string | null; hasContact: boolean }> {
+  return withUser(userId, async (tx) => {
+    const r = await one<{ alertId: string | null; hasContact: boolean }>(tx, sql`
+      select (select alert_id from app.my_active_sos() limit 1) as "alertId",
+             exists (select 1 from app.my_emergency_contact() where contact_phone is not null) as "hasContact"`);
+    return r ?? { alertId: null, hasContact: false };
+  });
+}
+
+export async function myEmergencyContact(userId: string): Promise<{ name: string; phone: string } | null> {
+  return withUser(userId, (tx) => one<{ name: string; phone: string }>(tx, sql`
+    select contact_name as name, contact_phone as phone from app.my_emergency_contact() where contact_phone is not null`));
+}
+
+export type SosAlert = {
+  alertId: string; userId: string; userName: string; userPhone: string | null; userRole: 'student' | 'tutor';
+  emergencyName: string | null; emergencyPhone: string | null; sessionId: string | null;
+  status: 'active' | 'resolved'; startedAt: string; resolvedAt: string | null; note: string | null;
+  lastLat: number | null; lastLng: number | null; lastPingAt: string | null; pingCount: number;
+};
+
+/** Admin: active alerts, and ones closed in the last 24 hours. */
+export async function sosFeed(adminId: string): Promise<SosAlert[]> {
+  return withUser(adminId, (tx) => rows<SosAlert>(tx, sql`
+    select alert_id as "alertId", user_id as "userId", user_name as "userName", user_phone as "userPhone", user_role as "userRole",
+           emergency_name as "emergencyName", emergency_phone as "emergencyPhone", session_id as "sessionId", status,
+           started_at as "startedAt", resolved_at as "resolvedAt", note,
+           last_lat as "lastLat", last_lng as "lastLng", last_ping_at as "lastPingAt", ping_count as "pingCount"
+    from app.admin_sos_feed()`));
+}
+
+export async function alertTrail(adminId: string, alertId: string): Promise<Array<{ lat: number; lng: number; at: string }>> {
+  return withUser(adminId, (tx) => rows<{ lat: number; lng: number; at: string }>(tx, sql`
+    select lat, lng, recorded_at as at from app.admin_alert_trail(${alertId}::uuid)`));
 }
 
 // ── chat ───────────────────────────────────────────────────────────────────

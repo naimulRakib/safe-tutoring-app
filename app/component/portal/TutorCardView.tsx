@@ -35,6 +35,7 @@ export default function TutorCardView({ tutor }: { tutor: TutorCard }) {
         {tutor.reasons && tutor.reasons.length > 0 && (
           <p className="text-xs text-zinc-400 mt-2">{tutor.reasons.slice(0, 3).join(' · ')}</p>
         )}
+        {tutor.classesTaught > 0 && <p className="text-xs text-zinc-400 mt-2">{tutor.classesTaught} class{tutor.classesTaught === 1 ? '' : 'es'} taught on ScholarGrid</p>}
         <p className="text-sm text-zinc-400 mt-3">Fee: <span className="text-white font-semibold">{budget(tutor.rateMin, tutor.rateMax)}</span> / month</p>
       </Card>
     </Link>

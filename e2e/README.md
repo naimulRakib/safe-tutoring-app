@@ -17,6 +17,11 @@ E2E_BASE=https://scholar-grid.vercel.app node --env-file=.env.local e2e/portal.m
 | `map.mjs` | Map, sharing a location, match scores, exact vs approximate pins, inviting a tutor, accepting an invitation |
 | `mobile.mjs` | 390 px phone screen: load time and sideways scrolling on every page (uses deliberately hostile long text) |
 | `signup.mjs` | The signup form sends the right data; an old account without a profile gets one |
+| `phases.mjs` | Verification upload + admin approval, a full class with the check-in code, and SOS seen live by an admin |
+
+`bash e2e/run-all.sh` runs them all and prints a summary.
+
+If a run is cut off, the next run first deletes test accounts older than 20 minutes (`_cleanup.mjs`), and Ctrl-C cleans up before exiting, so test accounts are never left in the database.
 
 Needs `.env.local` (service-role key) and Chrome (`CHROME_PATH` to override the default macOS path).
 Over a slow connection to the database raise the waits with `E2E_MS=30000`.

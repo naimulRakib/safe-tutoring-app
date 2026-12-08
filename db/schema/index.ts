@@ -26,6 +26,11 @@ export const curriculum = app.enum('curriculum', ['bangla_medium', 'english_vers
 export const postStatus = app.enum('post_status', ['open', 'closed']);
 export const applicationStatus = app.enum('application_status', ['pending', 'accepted', 'rejected', 'withdrawn']);
 export const initiator = app.enum('initiator', ['tutor', 'student']);
+export const alertStatus = app.enum('alert_status', ['active', 'resolved']);
+export const sessionKind = app.enum('session_kind', ['demo', 'regular']);
+export const sessionStatus = app.enum('session_status', ['scheduled', 'in_progress', 'completed', 'cancelled']);
+export const verificationKind = app.enum('verification_kind', ['student_id', 'certificate']);
+export const verificationStatus = app.enum('verification_status', ['pending', 'approved', 'rejected']);
 
 export const areas = app.table('areas', {
   id: smallint('id').primaryKey(),
@@ -54,6 +59,9 @@ export const profiles = app.table('profiles', {
   location: geography('location'),
   showOnMap: boolean('show_on_map').notNull(),
   locationUpdatedAt: timestamp('location_updated_at', { withTimezone: true }),
+  isAdmin: boolean('is_admin').notNull(), // set only by the owner (npm run admin:grant); users cannot write it
+  emergencyName: text('emergency_name'),   // private: only readable through my_emergency_contact() / the admin SOS feed
+  emergencyPhone: text('emergency_phone'),
 });
 
 export const studentDetails = app.table('student_details', {
@@ -126,6 +134,54 @@ export const reviews = app.table('reviews', {
   rating: smallint('rating').notNull(),
   comment: text('comment'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});
+
+export const verificationRequests = app.table('verification_requests', {
+  id: uuid('id').primaryKey(),
+  tutorId: uuid('tutor_id').notNull(),
+  kind: verificationKind('kind').notNull(),
+  documentPath: text('document_path').notNull(), // path in the private "verification" storage bucket
+  status: verificationStatus('status').notNull(),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  reviewedBy: uuid('reviewed_by'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+});
+
+export const classSessions = app.table('class_sessions', {
+  id: uuid('id').primaryKey(),
+  applicationId: uuid('application_id').notNull(),
+  tutorId: uuid('tutor_id').notNull(),
+  scheduledAt: timestamp('scheduled_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  durationMinutes: smallint('duration_minutes').notNull(),
+  kind: sessionKind('kind').notNull(),
+  status: sessionStatus('status').notNull(),
+  codeHash: text('code_hash'), // hash of the check-in code; not readable by users
+  codeAttempts: smallint('code_attempts').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  checkedInAt: timestamp('checked_in_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdBy: uuid('created_by').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});
+
+export const safetyAlerts = app.table('safety_alerts', {
+  id: uuid('id').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  sessionId: uuid('session_id'),
+  status: alertStatus('status').notNull(),
+  note: text('note'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  resolvedBy: uuid('resolved_by'),
+});
+
+export const safetyPings = app.table('safety_pings', {
+  id: integer('id').primaryKey(),
+  alertId: uuid('alert_id').notNull(),
+  location: geography('location').notNull(), // not readable directly; admins use admin_alert_trail()
+  recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
 });
 
 export const schemaMigrations = app.table('schema_migrations', {

@@ -1,13 +1,16 @@
 // A phone-sized browser (iPhone 14 size), logged in, on the live site: speed + layout problems.
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
+import { onInterrupt, removeStale } from './_cleanup.mjs';
 const PROJECT = process.cwd(); // run from the project root
-const BASE = process.env.E2E_BASE;
+const BASE = process.env.E2E_BASE ?? 'http://localhost:3100';
 const require = createRequire(PROJECT + '/package.json');
 const { createClient } = require('@supabase/supabase-js');
 const postgres = require('postgres');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+await removeStale(admin, sql);
+onInterrupt(async () => { for (const id of ids) await admin.auth.admin.deleteUser(id).catch(() => {}); await sql.end({ timeout: 2 }); });
 const stamp = Date.now(), PW = 'E2e-test-pass-123', ids = [];
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 try {
@@ -52,12 +55,16 @@ try {
   await visit(sp, 's-chat', `/chat/${ap.id}`);
   await visit(sp, 's-profile', '/profile');
   await visit(sp, 's-map', '/map');
+  await visit(sp, 's-classes', '/classes');
+  await sql`update app.profiles set is_admin = true where id = ${S.id}`; // to check the admin page's layout too (the account is deleted at the end)
+  await visit(sp, 's-admin', '/admin');
   await visit(sp, 's-tutor-invite', `/tutors/${T.id}`);
   await visit(tp, 't-feed', '/tutor');
   await visit(tp, 't-post', `/tutor/posts/${post.id}`);
   await visit(tp, 't-apps', '/tutor/applications');
   await visit(tp, 't-profile', '/profile');
   await visit(tp, 't-map', '/map');
+  await visit(tp, 't-classes', '/classes');
   console.log('page'.padEnd(14), 'status', 'load ms', 'sideways-scroll', 'small tap targets');
   for (const r of results) console.log(r.label.padEnd(14), String(r.status).padEnd(6), String(r.ms).padEnd(7), (r.horizontalScroll ? 'YES ' + JSON.stringify(r.offenders) : 'no').padEnd(15), r.smallTapTargets);
   const times = results.map(r => r.ms).sort((a, b) => a - b);

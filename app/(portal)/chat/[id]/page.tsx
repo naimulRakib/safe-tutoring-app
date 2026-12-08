@@ -2,12 +2,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, BadgeCheck, Phone, Send } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
-import { getChat } from '@/lib/portal/queries';
+import { getChat, myClasses } from '@/lib/portal/queries';
 import { acceptApplication, rejectApplication, sendMessage, submitReview } from '@/lib/portal/actions';
 import { Card, Field, Notice, StatusBadge, btnGhost, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
 import ActionForm from '@/app/component/portal/ActionForm';
 import AutoRefresh from '@/app/component/portal/AutoRefresh';
+import ClassesPanel from '@/app/component/portal/ClassesPanel';
 
 const time = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -24,6 +25,7 @@ export default async function ChatPage({
   if (!chat) notFound();
 
   const iAmStudent = user.id === chat.studentId;
+  const classes = chat.status === 'accepted' ? await myClasses(user.id, chat.applicationId) : [];
   const backHref = iAmStudent ? `/student/posts/${chat.postId}` : '/tutor/applications';
   // Whoever did NOT start the conversation answers it: a student answers a tutor's application,
   // a tutor answers a student's invitation.
@@ -100,6 +102,13 @@ export default async function ChatPage({
         </ActionForm>
       ) : (
         <p className="text-center text-sm text-zinc-500">This conversation is closed.</p>
+      )}
+
+      {chat.status === 'accepted' && (
+        <section className="pt-2">
+          <h2 className="font-bold mb-3">Classes</h2>
+          <ClassesPanel classes={classes} back={`/chat/${chat.applicationId}`} applicationId={chat.applicationId} />
+        </section>
       )}
 
       {chat.review && (
