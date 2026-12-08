@@ -1,0 +1,52 @@
+# Runs on every pull request and every push to main. Uses NO secrets and never
+# touches the live database: the database job starts a throwaway Supabase on
+# the CI machine, builds the schema from scratch and runs the security checks.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Types, lint, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx eslint .
+      - run: npx jest --ci
+      - run: npm run build   # no database keys here on purpose: the build must not need them
+
+  database:
+    name: Fresh schema + security checks (throwaway Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: Start a local Supabase (database, auth, storage only)
+        run: |
+          supabase init --force
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,postgres-meta
+      - name: Build the schema from scratch (baseline + every migration)
+        run: npx tsx db/scripts/apply.ts
+      - name: Who-can-see-what checks (RLS)
+        run: npx tsx db/tests/rls-check.ts
+      - name: TypeScript schema matches the database
+        run: npx tsx db/tests/schema-drift.ts
+      - name: Fresh build matches the built database
+        run: npx tsx db/scripts/verify-fresh.ts

@@ -23,6 +23,7 @@ const TABLES: Record<string, string> = {
   messages: 'Chat messages. Every message belongs to one application, so only the two people involved can see it.',
   reviews: 'A student\'s rating (1–5) and comment for a tutor, written after accepting. One review per application, and it cannot be edited.',
   verification_requests: 'A tutor\'s request to be verified: which kind of document, where the file is (in the private "verification" storage bucket), and the admin\'s decision and reason. One waiting request per tutor.',
+  agreements: 'The tuition agreement between an accepted tutor and the student: monthly fee, days of the week, class time (Dhaka), length and start date. Proposed by either person, accepted or declined by the other; a new proposal replaces a waiting one. Active agreements put their weekly classes on the calendar automatically.',
   class_sessions: 'A scheduled class between a tutor and a student (after the tutor was accepted): time, length, demo or regular, and its status. Attendance is proved by a 4-digit code the student shows and the tutor types; only a hash of the code is stored.',
   safety_alerts: 'An SOS raised by a signed-in person: who, when, whether it is still active, and who closed it. One active alert per person.',
   safety_pings: 'The positions sent while an SOS is active (a new one every few seconds). Nobody can read this table directly; admins use admin_alert_trail().',
@@ -47,6 +48,10 @@ const COLUMN_NOTES: Record<string, string> = {
   'profiles.emergency_phone': 'Private, see emergency_name.',
   'verification_requests.document_path': 'File path in the private "verification" bucket; must be inside the tutor\'s own folder.',
   'verification_requests.status': 'pending, approved or rejected. Changes only through review_verification() (admins).',
+  'agreements.days': 'Days of the week the classes happen, 0 = Sunday ... 6 = Saturday.',
+  'agreements.class_time': 'Time of day of the class, Dhaka local time.',
+  'agreements.status': 'proposed (waiting for the other person), active, declined, withdrawn (taken back or replaced by new terms) or ended. At most one proposed or active per application.',
+  'class_sessions.agreement_id': 'The agreement that put this class on the calendar, if any.',
   'class_sessions.code_hash': 'Hash of the check-in code (never the code itself). Not readable by users.',
   'class_sessions.code_attempts': 'Wrong codes entered so far; after 5 the code stops working. Not readable by users.',
   'class_sessions.status': 'scheduled, in_progress (student started it), completed or cancelled. Changes only through the class functions. "Missed" is worked out when shown (scheduled and already over).',
@@ -92,6 +97,11 @@ const FUNCTIONS: Record<string, string> = {
   check_in: 'The tutor enters the code. A wrong code is counted and remembered; after 5 wrong codes it stops working until the student shows a new one.',
   complete_class: 'The student confirms the class is finished (the tutor can only do so 2 hours after it was due to end).',
   cancel_class: 'Either person cancels a class nobody has checked in to.',
+  propose_agreement: 'Either person proposes terms once the tutor is accepted (replacing a proposal still waiting). Checks fee, days, time, length and start date.',
+  respond_agreement: 'The OTHER person accepts (agreement becomes active and its classes for the next 4 weeks are created) or declines.',
+  end_agreement: 'Either person ends an active agreement with a reason (future classes are cancelled), or the proposer takes back a waiting proposal.',
+  sync_agreement_classes: 'Internal: creates the next 4 weeks of classes for an active agreement, skipping past times, existing or cancelled slots and clashes with the tutor\'s other classes.',
+  sync_my_agreement_classes: 'Tops up the calendar of every active agreement the signed-in person is part of. Called when the chat or classes page opens.',
   set_emergency_contact: 'Save my emergency contact (name and phone).',
   my_emergency_contact: 'My own emergency contact. Returns only the caller\'s own.',
   start_sos: 'Raise an SOS with a first position (inside Bangladesh). Pressing again does not create a second alert.',
@@ -168,7 +178,7 @@ An arrow reads "one … has many …". Open it in any Markdown viewer that suppo
 ${er}
 \`\`\`
 
-The whole app in one line: **a student posts a request (\`tuition_posts\`) → a tutor applies, or the student invites a tutor (\`applications\`) → they chat (\`messages\`) → whoever did not start it accepts → phone numbers unlock → the student leaves a review (\`reviews\`).**
+The whole app in one line: **a student posts a request (\`tuition_posts\`) → a tutor applies, or the student invites a tutor (\`applications\`) → they chat (\`messages\`) → whoever did not start it accepts → phone numbers unlock → they agree terms (\`agreements\`), which put the weekly classes on the calendar (\`class_sessions\`) → the student leaves a review (\`reviews\`).**
 
 ## Privacy rules built into the database
 

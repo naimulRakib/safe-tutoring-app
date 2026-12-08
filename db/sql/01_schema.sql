@@ -9,6 +9,11 @@
 -- the first statement below rebuilds the schema from scratch.
 -- =============================================================================
 
+-- Extensions the schema needs. Already on in the hosted project; listed so a
+-- brand-new database (CI, staging) builds too. No-ops when present.
+create extension if not exists postgis  with schema public;
+create extension if not exists pgcrypto with schema extensions;
+
 drop schema if exists app cascade;
 drop schema if exists drizzle cascade;  -- leftover bookkeeping from the old drizzle-kit setup
 create schema app;

@@ -9,14 +9,14 @@
     "lint": "eslint",
     "analyze": "ANALYZE=true next build --webpack",
     "test": "jest",
-    "db:apply": "tsx --env-file=.env.local db/scripts/apply.ts",
-    "db:test": "tsx --env-file=.env.local db/tests/rls-check.ts && tsx --env-file=.env.local db/tests/schema-drift.ts && tsx --env-file=.env.local db/scripts/verify-fresh.ts",
+    "db:apply": "tsx --env-file=${ENV_FILE:-.env.local} db/scripts/apply.ts",
+    "db:test": "tsx --env-file=${ENV_FILE:-.env.local} db/tests/rls-check.ts && tsx --env-file=${ENV_FILE:-.env.local} db/tests/schema-drift.ts && tsx --env-file=${ENV_FILE:-.env.local} db/scripts/verify-fresh.ts",
     "db:studio": "drizzle-kit studio",
-    "db:migrate": "tsx --env-file=.env.local db/scripts/migrate.ts",
-    "db:verify-fresh": "tsx --env-file=.env.local db/scripts/verify-fresh.ts",
-    "db:docs": "tsx --env-file=.env.local db/scripts/docs.ts",
-    "e2e": "node --env-file=.env.local e2e/portal.mjs",
-    "admin:grant": "tsx --env-file=.env.local db/scripts/admin-grant.ts"
+    "db:migrate": "tsx --env-file=${ENV_FILE:-.env.local} db/scripts/migrate.ts",
+    "db:verify-fresh": "tsx --env-file=${ENV_FILE:-.env.local} db/scripts/verify-fresh.ts",
+    "db:docs": "tsx --env-file=${ENV_FILE:-.env.local} db/scripts/docs.ts",
+    "e2e": "node --env-file=${ENV_FILE:-.env.local} e2e/portal.mjs",
+    "admin:grant": "tsx --env-file=${ENV_FILE:-.env.local} db/scripts/admin-grant.ts"
   },
   "dependencies": {
     "@next/bundle-analyzer": "^16.1.6",

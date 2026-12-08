@@ -498,6 +498,47 @@ async function classButton(fd: FormData, call: (id: string) => ReturnType<typeof
 export async function completeClass(fd: FormData) { return classButton(fd, (id) => sql`select app.complete_class(${id}::uuid)`); }
 export async function cancelClass(fd: FormData) { return classButton(fd, (id) => sql`select app.cancel_class(${id}::uuid)`); }
 
+// ── agreements ─────────────────────────────────────────────────────────────
+const agreementForm = z.object({
+  applicationId: uuid,
+  fee: z.coerce.number({ error: 'Please enter the monthly fee.' }).int('The fee is a whole number of taka.')
+    .min(500, 'The monthly fee must be at least Tk 500.').max(200000, 'The monthly fee can be at most Tk 200,000.'),
+  days: z.array(z.coerce.number().int().min(0).max(6)).min(1, 'Please choose at least one day of the week.'),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Please choose the class time.'),
+  duration: z.coerce.number().int().min(30, 'A class lasts at least 30 minutes.').max(240, 'A class lasts at most 4 hours.'),
+  start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Please choose the start date.'),
+  notes: z.string().max(500, 'Notes can be at most 500 characters.').nullable(),
+});
+
+/** Propose terms, or send different terms in reply (that replaces the proposal waiting). */
+export async function proposeAgreement(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const f = agreementForm.parse({
+      applicationId: text(fd, 'applicationId'), fee: text(fd, 'fee'), days: fd.getAll('days').map(String),
+      time: text(fd, 'time'), duration: text(fd, 'duration'), start: text(fd, 'start'), notes: optText(fd, 'notes'),
+    });
+    await withUser(user.id, (tx) => tx.execute(sql`
+      select app.propose_agreement(${f.applicationId}::uuid, ${f.fee}::int, ${`{${f.days.join(',')}}`}::int[],
+                                   ${f.time}::time, ${f.duration}::int, ${f.start}::date, ${f.notes})`));
+  });
+}
+
+async function agreementButton(fd: FormData, call: (id: string) => ReturnType<typeof sql>) {
+  const raw = text(fd, 'agreementId');
+  return finish(null, safeBack(fd, '/classes'), async () => {
+    const user = await requireUser();
+    const id = uuid.parse(raw);
+    await withUser(user.id, (tx) => tx.execute(call(id)));
+  });
+}
+export async function acceptAgreement(fd: FormData) { return agreementButton(fd, (id) => sql`select app.respond_agreement(${id}::uuid, true)`); }
+export async function declineAgreement(fd: FormData) { return agreementButton(fd, (id) => sql`select app.respond_agreement(${id}::uuid, false)`); }
+export async function endAgreement(fd: FormData) {
+  const reason = optText(fd, 'reason');
+  return agreementButton(fd, (id) => sql`select app.end_agreement(${id}::uuid, ${reason})`);
+}
+
 // ── SOS ────────────────────────────────────────────────────────────────────
 export type SosResult = { ok: true; alertId: string } | { ok: false; error: string };
 const sosError = (err: unknown): SosResult => ({

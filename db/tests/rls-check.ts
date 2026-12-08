@@ -479,8 +479,12 @@ async function main() {
         if (!/^\d{4}$/.test(code)) throw new Error('not a 4-digit code: ' + code);
       });
       await ok(tx, 'only a hash of the code is stored, never the code', OWNER, async () => {
-        const [r] = await tx`select code_hash, status from app.class_sessions where id = ${c1}`;
-        if (!r.code_hash || r.code_hash.length !== 64 || r.code_hash.includes(code) || r.status !== 'in_progress') throw new Error(JSON.stringify(r));
+        // Exactly sha256(code + session id): a salted hash, not the code. (Checking that the hex
+        // text merely "doesn't contain" the 4 digits failed by chance about 1 run in 1000.)
+        const [r] = await tx`select code_hash, status,
+          code_hash = encode(extensions.digest(${code} || id::text, 'sha256'), 'hex') as salted
+          from app.class_sessions where id = ${c1}`;
+        if (!r.salted || r.code_hash === code || r.status !== 'in_progress') throw new Error(JSON.stringify(r));
       });
       await denied(tx, 'the student cannot check in', S1, (sp) => sp`select app.check_in(${c1}, ${code})`);
       const wrong = code === '1111' ? '2222' : '1111';
@@ -530,6 +534,67 @@ async function main() {
         const [r] = await tx`select status from app.class_sessions where id = ${o.id}`;
         if (r.status !== 'completed') throw new Error(r.status);
       });
+
+      console.log('\nTuition agreements');
+      const today = `(now() at time zone 'Asia/Dhaka')::date`;
+      const propose = (sp: Tx, app: string, fee: number, days: number[], start = today) =>
+        sp.unsafe(`select app.propose_agreement('${app}'::uuid, ${fee}, array[${days.join(',')}]::int[], '18:00'::time, 60, ${start}, 'Maths + Physics') as id`);
+      let g1 = '', g2 = '', g3 = '';
+      await denied(tx, 'no agreement before the tutor is accepted', S1, (sp) => propose(sp, appT2, 5000, [0]));
+      await denied(tx, 'an outsider cannot propose terms', S2, (sp) => propose(sp, appT1, 5000, [0]));
+      await denied(tx, 'a fee below Tk 500 is refused', T1, (sp) => propose(sp, appT1, 100, [0]));
+      await denied(tx, 'at least one day is needed', T1, (sp) => propose(sp, appT1, 5000, []));
+      await denied(tx, 'a start date in the past is refused', T1, (sp) => propose(sp, appT1, 5000, [0], `${today} - 3`));
+      await ok(tx, 'the tutor proposes terms', T1, async (sp) => { g1 = (await propose(sp, appT1, 5000, [0, 2, 4]))[0].id; });
+      await rows(tx, 'the student sees them', S1, `select 1 from app.agreements where id = '${g1}'`, 1);
+      await rows(tx, 'an outsider does not', S2, `select 1 from app.agreements`, 0);
+      await denied(tx, 'a signed-out visitor cannot read agreements', null, (sp) => sp`select 1 from app.agreements`);
+      await denied(tx, 'nobody can change an agreement directly', S1, (sp) => sp`update app.agreements set monthly_fee = 600 where id = ${g1}`);
+      await denied(tx, 'you cannot accept your own proposal', T1, (sp) => sp`select app.respond_agreement(${g1}, true)`);
+      await ok(tx, 'the student sends a counter-offer', S1, async (sp) => { g2 = (await propose(sp, appT1, 4500, [6, 1, 3, 3]))[0].id; });
+      await ok(tx, '...which replaces the first proposal, with repeated days removed', OWNER, async () => {
+        const [a] = await tx`select status from app.agreements where id = ${g1}`;
+        const [b] = await tx`select days from app.agreements where id = ${g2}`;
+        if (a.status !== 'withdrawn' || b.days.join() !== '1,3,6') throw new Error(`${a.status} ${b.days}`);
+      });
+      await denied(tx, 'the old proposal can no longer be accepted', S1, (sp) => sp`select app.respond_agreement(${g1}, true)`);
+      await denied(tx, 'an outsider cannot accept', S2, (sp) => sp`select app.respond_agreement(${g2}, true)`);
+      await ok(tx, 'the tutor accepts: classes are put on the calendar', T1, async (sp) => {
+        const [r] = await sp`select app.respond_agreement(${g2}, true) as n`;
+        if (!(r.n >= 9 && r.n <= 12)) throw new Error('classes added: ' + r.n);
+      });
+      await ok(tx, '...every one in the future, on Sat/Mon/Wed at 18:00 Dhaka time, 60 minutes', OWNER, async () => {
+        const bad = await tx`select scheduled_at from app.class_sessions where agreement_id = ${g2} and not (
+          scheduled_at > now() and extract(dow from scheduled_at at time zone 'Asia/Dhaka') in (1, 3, 6)
+          and (scheduled_at at time zone 'Asia/Dhaka')::time = '18:00' and duration_minutes = 60 and status = 'scheduled')`;
+        if (bad.length) throw new Error(JSON.stringify(bad));
+      });
+      await rows(tx, 'both people see those classes', S1, `select 1 from app.class_sessions where agreement_id = '${g2}'`, Number((await tx`select count(*)::int n from app.class_sessions where agreement_id = ${g2}`)[0].n));
+      await ok(tx, 'topping up the calendar again adds nothing twice', S1, async (sp) => {
+        const [r] = await sp`select app.sync_my_agreement_classes() as n`;
+        if (r.n !== 0) throw new Error(String(r.n));
+      });
+      await ok(tx, 'a class the student cancels stays cancelled after a top-up', S1, async (sp) => {
+        const [c] = await tx`select id from app.class_sessions where agreement_id = ${g2} order by scheduled_at desc limit 1`;
+        await sp`select app.cancel_class(${c.id})`;
+        await sp`select app.sync_my_agreement_classes()`;
+        const [r] = await tx`select status from app.class_sessions where id = ${c.id}`;
+        if (r.status !== 'cancelled') throw new Error(r.status);
+      });
+      await denied(tx, 'users cannot run the internal calendar function', T1, (sp) => sp`select app.sync_agreement_classes(${g2})`);
+      await denied(tx, 'no new terms while an agreement is active', T1, (sp) => propose(sp, appT1, 6000, [0]));
+      await denied(tx, 'an outsider cannot end it', S2, (sp) => sp`select app.end_agreement(${g2}, 'no')`);
+      await ok(tx, 'the tutor ends it with a reason', T1, (sp) => sp`select app.end_agreement(${g2}, 'Moving to Chattogram')`);
+      await ok(tx, '...its future classes are cancelled, the reason is kept', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.class_sessions where agreement_id = ${g2} and status <> 'cancelled'`;
+        const [g] = await tx`select status, end_reason, ended_by from app.agreements where id = ${g2}`;
+        if (r.n !== 0 || g.status !== 'ended' || g.end_reason !== 'Moving to Chattogram' || g.ended_by !== T1) throw new Error(JSON.stringify({ ...g, live: r.n }));
+      });
+      await denied(tx, 'an ended agreement cannot be ended again', S1, (sp) => sp`select app.end_agreement(${g2}, null)`);
+      await ok(tx, 'new terms can be proposed after it ended', S1, async (sp) => { g3 = (await propose(sp, appT1, 5500, [5]))[0].id; });
+      await denied(tx, 'only the person who proposed can take it back', T1, (sp) => sp`select app.end_agreement(${g3}, null)`);
+      await ok(tx, 'the student takes the proposal back', S1, (sp) => sp`select app.end_agreement(${g3}, null)`);
+      await denied(tx, 'a withdrawn proposal cannot be declined', T1, (sp) => sp`select app.respond_agreement(${g3}, false)`);
 
       console.log('\nSOS');
       let al = '', al2 = '';

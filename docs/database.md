@@ -6,7 +6,7 @@
 
 They are in a database section (a *schema*) called **`app`**, not Supabase's default `public`.
 In the Supabase dashboard open **Table Editor**, and in the schema dropdown at the top-left choose **`app`**:
-all 16 tables, their columns and the data appear there.
+all 17 tables, their columns and the data appear there.
 
 (`auth.users` is Supabase's own login table; every `app.profiles` row has the same id as a login.)
 
@@ -16,8 +16,14 @@ An arrow reads "one … has many …". Open it in any Markdown viewer that suppo
 
 ```mermaid
 erDiagram
+  APPLICATIONS ||--o{ AGREEMENTS : "application_id"
+  PROFILES ||--o{ AGREEMENTS : "ended_by"
+  PROFILES ||--o{ AGREEMENTS : "proposed_by"
+  PROFILES ||--o{ AGREEMENTS : "student_id"
+  APPLICATIONS ||--o{ AGREEMENTS : "tutor_id"
   TUITION_POSTS ||--o{ APPLICATIONS : "post_id"
   TUTOR_DETAILS ||--o{ APPLICATIONS : "tutor_id"
+  AGREEMENTS ||--o{ CLASS_SESSIONS : "agreement_id"
   APPLICATIONS ||--o{ CLASS_SESSIONS : "application_id"
   PROFILES ||--o{ CLASS_SESSIONS : "created_by"
   APPLICATIONS ||--o{ CLASS_SESSIONS : "tutor_id"
@@ -41,7 +47,7 @@ erDiagram
   TUTOR_DETAILS ||--o{ VERIFICATION_REQUESTS : "tutor_id"
 ```
 
-The whole app in one line: **a student posts a request (`tuition_posts`) → a tutor applies, or the student invites a tutor (`applications`) → they chat (`messages`) → whoever did not start it accepts → phone numbers unlock → the student leaves a review (`reviews`).**
+The whole app in one line: **a student posts a request (`tuition_posts`) → a tutor applies, or the student invites a tutor (`applications`) → they chat (`messages`) → whoever did not start it accepts → phone numbers unlock → they agree terms (`agreements`), which put the weekly classes on the calendar (`class_sessions`) → the student leaves a review (`reviews`).**
 
 ## Privacy rules built into the database
 
@@ -51,6 +57,30 @@ The whole app in one line: **a student posts a request (`tuition_posts`) → a t
 - These rules are tested by `npm run db:test` (every rule acts as a real student, tutor and signed-out visitor).
 
 ## Tables
+
+### `agreements`
+
+The tuition agreement between an accepted tutor and the student: monthly fee, days of the week, class time (Dhaka), length and start date. Proposed by either person, accepted or declined by the other; a new proposal replaces a waiting one. Active agreements put their weekly classes on the calendar automatically.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `application_id` | uuid | yes | links to `applications.id` |
+| `tutor_id` | uuid | yes | links to `applications.tutor_id` |
+| `student_id` | uuid | yes | links to `profiles.id` |
+| `monthly_fee` | integer | yes |  |
+| `days` | int2[] | yes | Days of the week the classes happen, 0 = Sunday ... 6 = Saturday. |
+| `class_time` | time without time zone | yes | Time of day of the class, Dhaka local time. |
+| `duration_minutes` | smallint | yes |  |
+| `start_date` | date | yes |  |
+| `notes` | text |  |  |
+| `status` | agreement_status |  | proposed (waiting for the other person), active, declined, withdrawn (taken back or replaced by new terms) or ended. At most one proposed or active per application. |
+| `proposed_by` | uuid | yes | links to `profiles.id` |
+| `created_at` | timestamp with time zone |  |  |
+| `responded_at` | timestamp with time zone |  |  |
+| `ended_at` | timestamp with time zone |  |  |
+| `ended_by` | uuid |  | links to `profiles.id` |
+| `end_reason` | text |  |  |
 
 ### `applications`
 
@@ -99,6 +129,7 @@ A scheduled class between a tutor and a student (after the tutor was accepted): 
 | `completed_at` | timestamp with time zone |  |  |
 | `created_by` | uuid | yes | links to `profiles.id` |
 | `created_at` | timestamp with time zone |  |  |
+| `agreement_id` | uuid |  | links to `agreements.id`. The agreement that put this class on the calendar, if any. |
 
 ### `messages`
 
@@ -294,6 +325,7 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`check_in`**: The tutor enters the code. A wrong code is counted and remembered; after 5 wrong codes it stops working until the student shows a new one.
 - **`close_post`**: A student closes their own request; anyone still waiting is marked not selected.
 - **`complete_class`**: The student confirms the class is finished (the tutor can only do so 2 hours after it was due to end).
+- **`end_agreement`**: Either person ends an active agreement with a reason (future classes are cancelled), or the proposer takes back a waiting proposal.
 - **`handle_new_user`**: Runs when someone signs up: creates their profile (role and name from signup) and the student or tutor details row.
 - **`hide_my_location`**: Stop sharing and delete my stored location.
 - **`invite_tutor`**: A student invites a tutor to one of their open requests, with a first message.
@@ -307,9 +339,11 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`my_emergency_contact`**: My own emergency contact. Returns only the caller's own.
 - **`owns_post`**: Helper for security rules: is this my request?
 - **`post_is_open`**: Helper for security rules: is this request still open?
+- **`propose_agreement`**: Either person proposes terms once the tutor is accepted (replacing a proposal still waiting). Checks fee, days, time, length and start date.
 - **`pt`**: Internal: builds a map point from a latitude and longitude.
 - **`reject_application`**: Decline a pending application or invitation (only the person who did not start it).
 - **`resolve_sos`**: Close an alert: the person ("I am safe") or an admin.
+- **`respond_agreement`**: The OTHER person accepts (agreement becomes active and its classes for the next 4 weeks are created) or declines.
 - **`review_verification`**: Admin approves or rejects a verification request. Approving gives the tutor the verified badge. The only way is_verified changes.
 - **`schedule_class`**: Either person schedules a class once the tutor is accepted. Refuses past times, overlaps with another class of the tutor, and a second demo class.
 - **`set_emergency_contact`**: Save my emergency contact (name and phone).
@@ -317,6 +351,8 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`set_post_location`**: Attach (or clear) the exact tutoring place on my own request.
 - **`start_class`**: The student starts the class and gets a 4-digit code (shown once; only its hash is stored). Allowed from 30 minutes before to an hour after.
 - **`start_sos`**: Raise an SOS with a first position (inside Bangladesh). Pressing again does not create a second alert.
+- **`sync_agreement_classes`**: Internal: creates the next 4 weeks of classes for an active agreement, skipping past times, existing or cancelled slots and clashes with the tutor's other classes.
+- **`sync_my_agreement_classes`**: Tops up the calendar of every active agreement the signed-in person is part of. Called when the chat or classes page opens.
 - **`withdraw_application`**: Take back an application or invitation you started.
 
 ## Changing the database
