@@ -664,6 +664,109 @@ async function main() {
         if (r.id === al) throw new Error('reused the closed alert');
       });
 
+      console.log('\nMonthly fee record');
+      let g4 = '', pay = '';
+      await ok(tx, 'setup: the student proposes again and the tutor accepts (a new active agreement)', OWNER, async () => {
+        await actAs(tx, S1); g4 = (await propose(tx, appT1, 5500, [2]))[0].id;
+        await actAs(tx, T1); await tx`select app.respond_agreement(${g4}, true)`;
+        await tx.unsafe('reset role'); await tx`select set_config('request.jwt.claims', '', true)`;
+      });
+      const thisMonth = `date_trunc('month', now() at time zone 'Asia/Dhaka')::date`;
+      const fee = (sp: Tx, g: string, month: string, amount = 5500, method = 'bkash') =>
+        sp.unsafe(`select app.record_fee_payment('${g}'::uuid, ${month}, ${amount}, '${method}'::app.payment_method, null) as id`);
+      await denied(tx, 'an outsider cannot record a fee', S2, (sp) => fee(sp, g4, thisMonth));
+      await denied(tx, 'a month before the agreement started is refused', S1, (sp) => fee(sp, g4, `(${thisMonth} - interval '1 month')::date`));
+      await denied(tx, 'two months ahead is refused', S1, (sp) => fee(sp, g4, `(${thisMonth} + interval '2 months')::date`));
+      await ok(tx, 'the student marks this month paid (Tk 5,500 by bKash)', S1, async (sp) => { pay = (await fee(sp, g4, thisMonth))[0].id; });
+      await ok(tx, '...it waits for the tutor, who is notified', OWNER, async () => {
+        const [f] = await tx`select status from app.fee_payments where id = ${pay}`;
+        const [n] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and kind = 'fee' and title like '%marked a fee as paid'`;
+        if (f.status !== 'paid' || n.n !== 1) throw new Error(JSON.stringify({ status: f.status, notices: n.n }));
+      });
+      await denied(tx, 'the student cannot mark the same month again while it waits', S1, (sp) => fee(sp, g4, thisMonth));
+      await denied(tx, 'the student cannot confirm their own payment', S1, (sp) => sp`select app.confirm_fee_payment(${pay}, true)`);
+      await rows(tx, 'an outsider cannot see the fee record', S2, `select 1 from app.fee_payments`, 0);
+      await rows(tx, 'the student and tutor can', T1, `select 1 from app.fee_payments where id = '${pay}'`, 1);
+      await denied(tx, 'nobody can change a payment directly', T1, (sp) => sp`update app.fee_payments set status = 'confirmed' where id = ${pay}`);
+      await ok(tx, 'the tutor answers "not received"', T1, (sp) => sp`select app.confirm_fee_payment(${pay}, false)`);
+      await ok(tx, '...the student is told, and can mark it again', S1, async (sp) => {
+        const [n] = await sp`select count(*)::int n from app.notifications where title like '%not received'`;
+        if (n.n !== 1) throw new Error('notice ' + n.n);
+        await fee(sp, g4, thisMonth, 5500, 'cash');
+      });
+      await ok(tx, 'the tutor confirms it: the month is settled', T1, async (sp) => {
+        await sp`select app.confirm_fee_payment(${pay}, true)`;
+        const [f] = await sp`select status, method from app.fee_payments where id = ${pay}`;
+        if (f.status !== 'confirmed' || f.method !== 'cash') throw new Error(JSON.stringify(f));
+      });
+      await denied(tx, 'a settled month cannot be changed, not even by the tutor', T1, (sp) => fee(sp, g4, thisMonth, 1));
+      await denied(tx, 'a settled payment cannot be answered again', T1, (sp) => sp`select app.confirm_fee_payment(${pay}, false)`);
+      await ok(tx, 'the tutor can record next month as received directly (paid in advance)', T1, async (sp) => {
+        const [r] = await fee(sp, g4, `(${thisMonth} + interval '1 month')::date`, 5500, 'cash');
+        const [f] = await sp`select status from app.fee_payments where id = ${r.id}`;
+        if (f.status !== 'confirmed') throw new Error(f.status);
+      });
+      await ok(tx, 'an ended agreement can still settle the months it covered', S1, (sp) => fee(sp, g2, thisMonth, 4500));
+      await denied(tx, '...but not the months after it ended', S1, (sp) => fee(sp, g2, `(${thisMonth} + interval '1 month')::date`));
+      await denied(tx, 'a payment that does not exist cannot be confirmed', T1, (sp) => sp`select app.confirm_fee_payment(gen_random_uuid(), true)`);
+
+      console.log('\nNotifications (written by the database, read only by their owner)');
+      const titles = async (uid: string, kind: string) =>
+        (await tx`select title from app.notifications where user_id = ${uid} and kind = ${kind} order by id`).map((r) => r.title as string);
+      await ok(tx, 'the student was told about each application', OWNER, async () => {
+        if ((await titles(S1, 'application')).length < 2) throw new Error(JSON.stringify(await titles(S1, 'application')));
+      });
+      await ok(tx, 'the accepted tutor was told; the other applicant heard the request was filled', OWNER, async () => {
+        const a = await titles(T1, 'accepted'), f = await titles(T2, 'filled');
+        if (!a.length || !f.length) throw new Error(JSON.stringify({ a, f }));
+      });
+      await ok(tx, 'an invited tutor was told (once, not again for the invitation\'s first message)', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where user_id = ${T2} and kind = 'invite'`;
+        const [m] = await tx`select count(*)::int n from app.notifications n join app.applications a on a.id = n.ref_id
+                             where n.user_id = ${T2} and n.kind = 'message' and a.initiated_by = 'student'`;
+        if (r.n < 1 || m.n !== 0) throw new Error(JSON.stringify({ invites: r.n, messages: m.n }));
+      });
+      await ok(tx, 'agreements: proposed, accepted and ended (with the reason) were announced', OWNER, async () => {
+        const toT1 = await titles(T1, 'agreement'), toS1 = await titles(S1, 'agreement');
+        const [e] = await tx`select body from app.notifications where user_id = ${S1} and title like '%ended the tuition agreement'`;
+        if (!toT1.some((t) => /proposed tuition terms/.test(t)) || !toS1.some((t) => /accepted your terms/.test(t)) || e?.body !== '“Moving to Chattogram”')
+          throw new Error(JSON.stringify({ toT1, toS1, e }));
+      });
+      await ok(tx, 'a class cancelled by a person is announced; the ones cancelled by ending an agreement are not', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and title like '%cancelled a class'`;
+        if (r.n !== 1) throw new Error(`tutor got ${r.n} cancellation notices`);
+      });
+      await ok(tx, 'the automatic weekly classes did not each send a notice', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where title like '%scheduled a class' and ref_id in (select id from app.class_sessions where agreement_id is not null)`;
+        if (r.n !== 0) throw new Error(String(r.n));
+      });
+      await ok(tx, 'verification and review results reached the tutor', OWNER, async () => {
+        if (!(await titles(T1, 'verification')).length || !(await titles(T1, 'review')).some((t) => t.startsWith('New review: ★'))) throw new Error('missing');
+      });
+      await rows(tx, 'you see only your own notifications', S2, `select 1 from app.notifications where user_id <> '${S2}'`, 0);
+      await denied(tx, 'a signed-out visitor sees none', null, (sp) => sp`select 1 from app.notifications`);
+      await denied(tx, 'nobody can write a notification for someone else', S1, (sp) => sp`
+        insert into app.notifications (user_id, kind, title, link) values (${T1}, 'accepted', 'fake', '/home')`);
+      await denied(tx, 'notifications cannot be edited directly', S1, (sp) => sp`update app.notifications set title = 'x' where user_id = ${S1}`);
+      await denied(tx, 'users cannot call the internal notify()', S1, (sp) => sp`select app.notify(${T1}, 'accepted', 'fake', null, '/home')`);
+      await ok(tx, 'opening a conversation marks only its notices read', S1, async (sp) => {
+        await sp`select app.mark_notifications_read(${'/chat/' + appT1})`;
+        const [a] = await sp`select count(*)::int n from app.notifications where read_at is null and link = ${'/chat/' + appT1}`;
+        const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
+        if (a.n !== 0 || b.n === 0) throw new Error(JSON.stringify({ thisChat: a.n, others: b.n }));
+      });
+      const unreadOf = async (uid: string) => (await tx`select count(*)::int n from app.notifications where user_id = ${uid} and read_at is null`)[0].n as number;
+      const tutorUnreadBefore = await unreadOf(T1);
+      await ok(tx, '"mark all read" clears the rest of mine', S1, async (sp) => {
+        await sp`select app.mark_notifications_read()`;
+        const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
+        if (b.n !== 0) throw new Error(String(b.n));
+      });
+      await ok(tx, "...and leaves everyone else's unread", OWNER, async () => {
+        const after = await unreadOf(T1);
+        if (tutorUnreadBefore === 0 || after !== tutorUnreadBefore) throw new Error(JSON.stringify({ tutorUnreadBefore, after }));
+      });
+
       throw ROLLBACK;
     });
   } catch (err) {

@@ -326,6 +326,13 @@ export type Agreement = {
   monthlyFee: number; days: number[]; classTime: string; durationMinutes: number; startDate: string; notes: string | null;
   createdAt: string; endedAt: string | null; endReason: string | null;
   heldThisMonth: number; plannedThisMonth: number; nextClassAt: string | null;
+  /** Fee record, newest month first (only filled in for one conversation's agreements). */
+  months: FeeMonth[];
+};
+export type FeeMonth = {
+  month: string; label: string; held: number; planned: number;
+  paymentId: string | null; amount: number | null; method: string | null;
+  status: 'paid' | 'confirmed' | 'disputed' | null;
 };
 
 /**
@@ -337,8 +344,8 @@ export async function myAgreements(userId: string, applicationId?: string): Prom
   return withUser(userId, (tx) => agreementsIn(tx, userId, applicationId));
 }
 
-function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<Agreement[]> {
-  return rows<Agreement>(tx, sql`
+async function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<Agreement[]> {
+  const list = await rows<Omit<Agreement, 'months'>>(tx, sql`
     select g.id, g.application_id as "applicationId", g.status, tp.title as "postTitle", pr.full_name as "partnerName",
            (g.student_id = ${userId}) as "iAmStudent", (g.proposed_by = ${userId}) as "proposedByMe",
            (g.ended_by is not distinct from ${userId}::uuid) as "endedByMe",
@@ -362,6 +369,26 @@ function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<A
     where ${applicationId ? sql`g.application_id = ${applicationId}::uuid` : sql`true`}
     order by (g.status in ('proposed', 'active')) desc, g.created_at desc
     limit 50`);
+  const withFees = applicationId ? list.filter((g) => g.status === 'active' || g.status === 'ended').map((g) => g.id) : [];
+  const months = withFees.length ? await rows<FeeMonth & { agreementId: string }>(tx, sql`
+    select g.id as "agreementId", to_char(m.month, 'YYYY-MM-DD') as month, to_char(m.month, 'FMMonth YYYY') as label,
+           (select count(*)::int from app.class_sessions cs where cs.agreement_id = g.id and cs.status = 'completed'
+               and date_trunc('month', cs.scheduled_at at time zone 'Asia/Dhaka') = m.month) as held,
+           (select count(*)::int from app.class_sessions cs where cs.agreement_id = g.id and cs.status <> 'cancelled'
+               and date_trunc('month', cs.scheduled_at at time zone 'Asia/Dhaka') = m.month) as planned,
+           f.id as "paymentId", f.amount, f.method, f.status
+    from app.agreements g
+    cross join lateral generate_series(
+      date_trunc('month', g.start_date::timestamp),
+      case when g.status = 'ended' then date_trunc('month', g.ended_at at time zone 'Asia/Dhaka')
+           else date_trunc('month', now() at time zone 'Asia/Dhaka') + interval '1 month' end,
+      interval '1 month') as m(month)
+    left join app.fee_payments f on f.agreement_id = g.id and f.month = m.month::date
+    where g.id = any(${`{${withFees.join(',')}}`}::uuid[])
+      -- next month only shows once someone has paid it in advance
+      and (m.month <= date_trunc('month', now() at time zone 'Asia/Dhaka') or f.id is not null)
+    order by m.month desc`) : [];
+  return list.map((g) => ({ ...g, months: months.filter((m) => m.agreementId === g.id).slice(0, 12) }));
 }
 
 // ── SOS ────────────────────────────────────────────────────────────────────
@@ -370,13 +397,35 @@ export async function mySos(userId: string): Promise<{ alertId: string; startedA
     select alert_id as "alertId", started_at as "startedAt" from app.my_active_sos()`));
 }
 
-/** Everything the always-visible SOS button needs, in ONE database round trip (it is on every page). */
-export async function sosStatus(userId: string): Promise<{ alertId: string | null; hasContact: boolean }> {
+export type ShellStatus = { alertId: string | null; hasContact: boolean; unread: number };
+
+/** Everything the page frame needs (SOS button, notification bell), in ONE database round trip (it is on every page). */
+export async function sosStatus(userId: string): Promise<ShellStatus> {
   return withUser(userId, async (tx) => {
-    const r = await one<{ alertId: string | null; hasContact: boolean }>(tx, sql`
+    const r = await one<ShellStatus>(tx, sql`
       select (select alert_id from app.my_active_sos() limit 1) as "alertId",
-             exists (select 1 from app.my_emergency_contact() where contact_phone is not null) as "hasContact"`);
-    return r ?? { alertId: null, hasContact: false };
+             exists (select 1 from app.my_emergency_contact() where contact_phone is not null) as "hasContact",
+             (select count(*)::int from app.notifications where user_id = ${userId} and read_at is null) as unread`);
+    return r ?? { alertId: null, hasContact: false, unread: 0 };
+  });
+}
+
+// ── notifications ──────────────────────────────────────────────────────────
+export type Notice = { id: number; kind: string; title: string; body: string | null; link: string; createdAt: string; isNew: boolean };
+
+export async function unreadCount(userId: string): Promise<number> {
+  return withUser(userId, async (tx) => (await one<{ n: number }>(tx, sql`
+    select count(*)::int as n from app.notifications where user_id = ${userId} and read_at is null`))?.n ?? 0);
+}
+
+/** My latest notifications; opening the list marks them all read (they still show as new this once). */
+export async function openNotifications(userId: string): Promise<Notice[]> {
+  return withUser(userId, async (tx) => {
+    const list = await rows<Notice>(tx, sql`
+      select id, kind, title, body, link, created_at as "createdAt", (read_at is null) as "isNew"
+      from app.notifications where user_id = ${userId} order by created_at desc limit 60`);
+    if (list.some((n) => n.isNew)) await tx.execute(sql`select app.mark_notifications_read()`);
+    return list;
   });
 }
 
@@ -419,6 +468,8 @@ export type Chat = {
 
 export async function getChat(userId: string, applicationId: string): Promise<Chat | null> {
   return withUser(userId, async (tx) => {
+    // Opening the conversation means its notices have been seen.
+    await tx.execute(sql`select app.mark_notifications_read(${'/chat/' + applicationId})`);
     const head = await one<{
       applicationId: string; status: string; postId: string; postTitle: string; studentId: string; tutorId: string;
       initiatedBy: 'tutor' | 'student';

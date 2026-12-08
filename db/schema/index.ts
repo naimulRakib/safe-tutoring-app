@@ -7,7 +7,7 @@
  */
 
 import {
-  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType, date, time,
+  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType, date, time, bigint,
 } from 'drizzle-orm/pg-core';
 
 export const app = pgSchema('app');
@@ -31,6 +31,8 @@ export const sessionKind = app.enum('session_kind', ['demo', 'regular']);
 export const sessionStatus = app.enum('session_status', ['scheduled', 'in_progress', 'completed', 'cancelled']);
 export const verificationKind = app.enum('verification_kind', ['student_id', 'certificate']);
 export const agreementStatus = app.enum('agreement_status', ['proposed', 'active', 'declined', 'withdrawn', 'ended']);
+export const paymentMethod = app.enum('payment_method', ['cash', 'bkash', 'nagad', 'rocket', 'bank', 'other']);
+export const paymentStatus = app.enum('payment_status', ['paid', 'confirmed', 'disputed']);
 export const verificationStatus = app.enum('verification_status', ['pending', 'approved', 'rejected']);
 
 export const areas = app.table('areas', {
@@ -205,6 +207,33 @@ export const safetyPings = app.table('safety_pings', {
   alertId: uuid('alert_id').notNull(),
   location: geography('location').notNull(), // not readable directly; admins use admin_alert_trail()
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+});
+
+/** Monthly fee record of an agreement. Changed only through record_fee_payment() / confirm_fee_payment(). */
+export const feePayments = app.table('fee_payments', {
+  id: uuid('id').primaryKey(),
+  agreementId: uuid('agreement_id').notNull(),
+  month: date('month').notNull(),                 // first day of the month it pays for
+  amount: integer('amount').notNull(),            // taka
+  method: paymentMethod('method').notNull(),
+  note: text('note'),
+  status: paymentStatus('status').notNull(),      // paid (waiting for the tutor), confirmed, disputed
+  markedBy: uuid('marked_by').notNull(),
+  markedAt: timestamp('marked_at', { withTimezone: true }).notNull(),
+  answeredAt: timestamp('answered_at', { withTimezone: true }),
+});
+
+/** Written only by database triggers; users read their own and mark them read. */
+export const notifications = app.table('notifications', {
+  id: bigint('id', { mode: 'number' }).primaryKey(),
+  userId: uuid('user_id').notNull(),
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  body: text('body'),
+  link: text('link').notNull(),          // a page on this site, e.g. /chat/<id>
+  refId: uuid('ref_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }),
 });
 
 export const schemaMigrations = app.table('schema_migrations', {

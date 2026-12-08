@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
 import { createClient } from '@/app/utils/supabase/server';
 import { withUser, one, friendlyError } from './db';
-import { alertTrail, mapPins, sosFeed, type MapPin, type SosAlert } from './queries';
+import { alertTrail, mapPins, sosFeed, unreadCount, type MapPin, type SosAlert } from './queries';
 import { CLASS_LEVELS, CURRICULUMS, GENDERS } from './labels';
 import type { FormState } from './form-state';
 
@@ -539,6 +539,34 @@ export async function endAgreement(fd: FormData) {
   return agreementButton(fd, (id) => sql`select app.end_agreement(${id}::uuid, ${reason})`);
 }
 
+// ── monthly fees ───────────────────────────────────────────────────────────
+const feeForm = z.object({
+  agreementId: uuid,
+  month: z.string().regex(/^\d{4}-\d{2}-01$/, 'That month is not valid.'),
+  amount: z.coerce.number({ error: 'Please enter the amount.' }).int('Whole taka only.').min(1, 'Please enter the amount.').max(500000, 'That amount is too large.'),
+  method: z.enum(['cash', 'bkash', 'nagad', 'rocket', 'bank', 'other'], { error: 'Please choose how it was paid.' }),
+});
+
+/** Student: "I paid this month". Tutor: "I received it". */
+export async function recordFeePayment(fd: FormData) {
+  return finish(null, safeBack(fd, '/classes'), async () => {
+    const user = await requireUser();
+    const f = feeForm.parse({ agreementId: text(fd, 'agreementId'), month: text(fd, 'month'), amount: text(fd, 'amount'), method: text(fd, 'method') });
+    await withUser(user.id, (tx) => tx.execute(sql`
+      select app.record_fee_payment(${f.agreementId}::uuid, ${f.month}::date, ${f.amount}::int, ${f.method}::app.payment_method, null)`));
+  });
+}
+
+/** Tutor answers a payment the student marked. */
+export async function answerFeePayment(fd: FormData) {
+  return finish(null, safeBack(fd, '/classes'), async () => {
+    const user = await requireUser();
+    const id = uuid.parse(text(fd, 'paymentId'));
+    const received = text(fd, 'received') === 'yes';
+    await withUser(user.id, (tx) => tx.execute(sql`select app.confirm_fee_payment(${id}::uuid, ${received})`));
+  });
+}
+
 // ── SOS ────────────────────────────────────────────────────────────────────
 export type SosResult = { ok: true; alertId: string } | { ok: false; error: string };
 const sosError = (err: unknown): SosResult => ({
@@ -589,6 +617,16 @@ export async function setEmergencyContact(prev: FormState, fd: FormData): Promis
 }
 
 /** Admin: the live SOS list (the database re-checks the caller is an admin). */
+/** For the bell's quiet background check (every 30 s while the tab is visible). */
+export async function fetchUnreadCount(): Promise<number> {
+  try {
+    const user = await requireUser();
+    return await unreadCount(user.id);
+  } catch {
+    return -1;   // unknown: the bell keeps what it shows
+  }
+}
+
 export async function fetchSosFeed(): Promise<{ feed: SosAlert[] } | { error: string }> {
   try {
     const user = await requireUser();
