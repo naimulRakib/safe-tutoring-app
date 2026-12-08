@@ -461,7 +461,7 @@ export type ChatMessage = { id: string; senderId: string; body: string; createdA
 export type Chat = {
   applicationId: string; status: string; postId: string; postTitle: string; studentId: string; tutorId: string;
   initiatedBy: 'tutor' | 'student';
-  otherName: string; otherPhone: string | null; otherIsVerified: boolean;
+  otherName: string; otherPhone: string | null; otherIsVerified: boolean; otherId: string; blockedByMe: boolean;
   messages: ChatMessage[]; review: { rating: number; comment: string | null } | null;
   canChat: boolean; canReview: boolean;
 };
@@ -485,9 +485,10 @@ export async function getChat(userId: string, applicationId: string): Promise<Ch
     // the tutor once accepted (row-level security enforces that, we just ask).
     const other = iAmStudent
       ? await one<{ name: string | null; phone: string | null; verified: boolean }>(tx, sql`
-          select pt.full_name as name, pr.phone, coalesce(pt.is_verified, false) as verified
-          from app.public_tutors pt left join app.profiles pr on pr.id = pt.tutor_id
-          where pt.tutor_id = ${head.tutorId}`)
+          select coalesce(pt.full_name, pr.full_name) as name, pr.phone, coalesce(pt.is_verified, false) as verified
+          from (select ${head.tutorId}::uuid as id) me
+          left join app.public_tutors pt on pt.tutor_id = me.id
+          left join app.profiles pr on pr.id = me.id`)
       : await one<{ name: string | null; phone: string | null; verified: boolean }>(tx, sql`
           select pr.full_name as name, pr.phone, false as verified from app.profiles pr where pr.id = ${head.studentId}`);
 
@@ -496,6 +497,10 @@ export async function getChat(userId: string, applicationId: string): Promise<Ch
       from app.messages where application_id = ${applicationId} order by created_at`);
     const review = await one<{ rating: number; comment: string | null }>(tx, sql`
       select rating, comment from app.reviews where application_id = ${applicationId}`);
+    const otherId = iAmStudent ? head.tutorId : head.studentId;
+    const safety = await one<{ canChat: boolean; blockedByMe: boolean }>(tx, sql`
+      select app.can_chat(${applicationId}::uuid) as "canChat",
+             exists (select 1 from app.blocks where blocker_id = ${userId} and blocked_id = ${otherId}) as "blockedByMe"`);
 
     return {
       ...head,
@@ -504,8 +509,44 @@ export async function getChat(userId: string, applicationId: string): Promise<Ch
       otherIsVerified: other?.verified ?? false,
       messages,
       review,
-      canChat: head.status === 'pending' || head.status === 'accepted',
+      otherId,
+      blockedByMe: safety?.blockedByMe ?? false,
+      // Open while pending/accepted and neither person has blocked the other (the database decides).
+      canChat: safety?.canChat ?? false,
       canReview: iAmStudent && head.status === 'accepted' && !review,
     };
+  });
+}
+
+// ── trust & safety ─────────────────────────────────────────────────────────
+export async function myBlocks(userId: string): Promise<{ userId: string; name: string | null; since: string }[]> {
+  return withUser(userId, (tx) => rows(tx, sql`
+    select b.blocked_id as "userId", pr.full_name as name, b.created_at as since
+    from app.blocks b left join app.profiles pr on pr.id = b.blocked_id
+    order by b.created_at desc`));
+}
+
+export type AdminReport = {
+  reportId: string; reporterId: string; reporterName: string | null; reportedId: string; reportedName: string | null;
+  reportedRole: 'student' | 'tutor'; reportedSuspended: boolean; reason: string; details: string | null;
+  applicationId: string | null; createdAt: string; earlierReports: number;
+};
+export type AdminStats = Record<'students' | 'tutors' | 'new_this_week' | 'open_requests' | 'active_tuitions' | 'classes_held' | 'open_reports' | 'suspended', number>;
+
+/** Everything the admin moderation section needs, in one round trip. */
+export async function adminModeration(adminId: string) {
+  return withUser(adminId, async (tx) => {
+    const stats = (await one<{ s: AdminStats }>(tx, sql`select app.admin_stats() as s`))!.s;
+    const reports = await rows<AdminReport>(tx, sql`
+      select report_id as "reportId", reporter_id as "reporterId", reporter_name as "reporterName", reported_id as "reportedId",
+             reported_name as "reportedName", reported_role as "reportedRole", reported_suspended as "reportedSuspended",
+             reason, details, application_id as "applicationId", created_at as "createdAt", earlier_reports as "earlierReports"
+      from app.admin_reports()`);
+    const suspended = await rows<{ userId: string; name: string | null; role: string; since: string; reason: string | null }>(tx, sql`
+      select user_id as "userId", full_name as name, role, suspended_at as since, reason from app.admin_suspended_users()`);
+    const reviews = await rows<{ reviewId: string; tutorId: string; tutorName: string | null; rating: number; comment: string | null; createdAt: string; hidden: boolean }>(tx, sql`
+      select review_id as "reviewId", tutor_id as "tutorId", tutor_name as "tutorName", rating, comment, created_at as "createdAt", hidden
+      from app.admin_recent_reviews()`);
+    return { stats, reports, suspended, reviews };
   });
 }

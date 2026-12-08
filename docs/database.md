@@ -6,7 +6,7 @@
 
 They are in a database section (a *schema*) called **`app`**, not Supabase's default `public`.
 In the Supabase dashboard open **Table Editor**, and in the schema dropdown at the top-left choose **`app`**:
-all 19 tables, their columns and the data appear there.
+all 21 tables, their columns and the data appear there.
 
 (`auth.users` is Supabase's own login table; every `app.profiles` row has the same id as a login.)
 
@@ -23,6 +23,8 @@ erDiagram
   APPLICATIONS ||--o{ AGREEMENTS : "tutor_id"
   TUITION_POSTS ||--o{ APPLICATIONS : "post_id"
   TUTOR_DETAILS ||--o{ APPLICATIONS : "tutor_id"
+  PROFILES ||--o{ BLOCKS : "blocked_id"
+  PROFILES ||--o{ BLOCKS : "blocker_id"
   AGREEMENTS ||--o{ CLASS_SESSIONS : "agreement_id"
   APPLICATIONS ||--o{ CLASS_SESSIONS : "application_id"
   PROFILES ||--o{ CLASS_SESSIONS : "created_by"
@@ -35,7 +37,12 @@ erDiagram
   TUITION_POSTS ||--o{ POST_SUBJECTS : "post_id"
   SUBJECTS ||--o{ POST_SUBJECTS : "subject_id"
   AREAS ||--o{ PROFILES : "area_id"
+  APPLICATIONS ||--o{ REPORTS : "application_id"
+  PROFILES ||--o{ REPORTS : "reported_id"
+  PROFILES ||--o{ REPORTS : "reporter_id"
+  PROFILES ||--o{ REPORTS : "resolved_by"
   APPLICATIONS ||--o{ REVIEWS : "application_id"
+  PROFILES ||--o{ REVIEWS : "hidden_by"
   PROFILES ||--o{ SAFETY_ALERTS : "resolved_by"
   CLASS_SESSIONS ||--o{ SAFETY_ALERTS : "session_id"
   PROFILES ||--o{ SAFETY_ALERTS : "user_id"
@@ -110,6 +117,16 @@ The 48 Dhaka areas, each with its centre point (lat/lng). Used for "my area" and
 | `name_bn` | text |  |  |
 | `lat` | double precision | yes | Centre of the area, used as a fallback map position. |
 | `lng` | double precision | yes | Centre of the area, used as a fallback map position. |
+
+### `blocks`
+
+Who blocked whom. While a block exists in either direction there are no messages, applications, invitations or new terms between the two. Each person sees only the blocks they made.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `blocker_id` | uuid | yes | primary key. links to `profiles.id` |
+| `blocked_id` | uuid | yes | primary key. links to `profiles.id` |
+| `created_at` | timestamp with time zone |  |  |
 
 ### `class_sessions`
 
@@ -208,6 +225,27 @@ One row per account (same id as the Supabase login). Holds the name, phone, area
 | `is_admin` | boolean |  | Admins can review tutor documents and see SOS alerts. Nobody can set this through the app; the owner runs `npm run admin:grant -- email`. |
 | `emergency_name` | text |  | Private: someone to reach if the person presses SOS. Not readable by anyone, only through my_emergency_contact() and the admin SOS feed. |
 | `emergency_phone` | text |  | Private, see emergency_name. |
+| `suspended_at` | timestamp with time zone |  |  |
+| `suspended_reason` | text |  |  |
+| `deleted_at` | timestamp with time zone |  |  |
+
+### `reports`
+
+A report about a person (harassment, fake profile, scam, inappropriate, no-show, other), optionally tied to a conversation. The reporter and admins can read it; the reported person cannot. Admins resolve or dismiss it.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `reporter_id` | uuid | yes | links to `profiles.id` |
+| `reported_id` | uuid | yes | links to `profiles.id` |
+| `application_id` | uuid |  | links to `applications.id` |
+| `reason` | report_reason | yes |  |
+| `details` | text |  |  |
+| `status` | report_status |  |  |
+| `created_at` | timestamp with time zone |  |  |
+| `resolved_by` | uuid |  | links to `profiles.id` |
+| `resolved_at` | timestamp with time zone |  |  |
+| `admin_note` | text |  |  |
 
 ### `reviews`
 
@@ -220,6 +258,8 @@ A student's rating (1–5) and comment for a tutor, written after accepting. One
 | `rating` | smallint | yes | 1 to 5. |
 | `comment` | text |  |  |
 | `created_at` | timestamp with time zone |  |  |
+| `hidden_at` | timestamp with time zone |  |  |
+| `hidden_by` | uuid |  | links to `profiles.id` |
 
 ### `safety_alerts`
 
@@ -351,9 +391,16 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`accept_application`**: Accept a pending application or invitation. Only the person who did NOT start it may. Closes the request and declines the others.
 - **`add_sos_ping`**: Add a position to my active alert (at most one every 4 seconds).
 - **`admin_alert_trail`**: Admin: the path of positions of one alert.
+- **`admin_recent_reviews`**: Admin: the latest 30 reviews, to spot abusive ones.
+- **`admin_reports`**: Admin: open reports with both names and how often the person was reported before.
+- **`admin_set_review_hidden`**: Admin: hide or show a review (hidden reviews are not shown or counted).
+- **`admin_set_suspended`**: Admin: suspend (with a reason the person sees) or lift a suspension. Suspending hides the tutor and closes the student's open requests.
 - **`admin_sos_feed`**: Admin: active alerts and those closed in the last 24 hours, with name, phone, emergency contact and last position.
+- **`admin_stats`**: Admin: counts of students, tutors, open requests, active tuitions, classes held, open reports, suspended accounts.
+- **`admin_suspended_users`**: Admin: list of suspended accounts.
 - **`admin_verification_queue`**: Admin: the verification requests waiting for a decision.
 - **`applied_to_post`**: Helper for security rules: did I apply to / get invited to this request?
+- **`block_user`**: Block a person (no contact either way until unblocked).
 - **`budget_fit`**: Internal: do a request budget and a tutor fee overlap?
 - **`can_chat`**: Helper for security rules: may I send a message in this application (pending or accepted)?
 - **`can_review`**: Helper for security rules: am I the student of an accepted application?
@@ -362,13 +409,22 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`close_post`**: A student closes their own request; anyone still waiting is marked not selected.
 - **`complete_class`**: The student confirms the class is finished (the tutor can only do so 2 hours after it was due to end).
 - **`confirm_fee_payment`**: The tutor answers a payment the student marked: received (settled) or not received (the student can mark it again). Notifies the student.
+- **`delete_my_account`**: Deletes the signed-in person's account: ends agreements (the other person is told), withdraws pending things, wipes personal data and messages, keeps the shared class and fee history under "Deleted user". The server then retires the login.
 - **`dhaka_label`**: Internal: formats a time as Dhaka time for notification text.
 - **`display_name`**: Internal: a person's name for notification text.
 - **`end_agreement`**: Either person ends an active agreement with a reason (future classes are cancelled), or the proposer takes back a waiting proposal.
+- **`guard_actor`**: Internal: refuses suspended accounts and actions faster than the limit.
+- **`guard_agreement`**: Trigger: no terms between blocked people; at most 20 proposals a day.
+- **`guard_application`**: Trigger: no applications/invitations between blocked or unavailable people; at most 30 a day.
+- **`guard_message`**: Trigger: no messages between blocked people or to a removed account; at most 30 per 10 minutes.
+- **`guard_post`**: Trigger: at most 10 new requests a day; suspended students cannot post.
+- **`guard_review`**: Trigger: suspended accounts cannot review.
 - **`handle_new_user`**: Runs when someone signs up: creates their profile (role and name from signup) and the student or tutor details row.
 - **`hide_my_location`**: Stop sharing and delete my stored location.
 - **`invite_tutor`**: A student invites a tutor to one of their open requests, with a first message.
+- **`is_active_user`**: Internal: true unless the account is suspended or deleted.
 - **`is_admin`**: Is the signed-in person an admin? Used by the security rules.
+- **`is_blocked_between`**: Internal: true if either person blocked the other.
 - **`is_connected`**: Helper for security rules: do I have an accepted application with this person? (unlocks phone numbers)
 - **`is_party`**: Helper for security rules: am I one of the two people in this application?
 - **`map_for_me`**: The map and matching: tutors for a student, requests for a tutor, each with a score, reasons and distance. The only way to read locations.
@@ -391,6 +447,8 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`pt`**: Internal: builds a map point from a latitude and longitude.
 - **`record_fee_payment`**: Student marks a month paid (waits for the tutor) or the tutor records it received (settled). Months from the agreement start to next month, or to the month it ended.
 - **`reject_application`**: Decline a pending application or invitation (only the person who did not start it).
+- **`report_user`**: Report a person with a reason (one open report per person you report, 10 a day). Admins are notified.
+- **`resolve_report`**: Admin: close a report as resolved or dismissed, with a note.
 - **`resolve_sos`**: Close an alert: the person ("I am safe") or an admin.
 - **`respond_agreement`**: The OTHER person accepts (agreement becomes active and its classes for the next 4 weeks are created) or declines.
 - **`review_verification`**: Admin approves or rejects a verification request. Approving gives the tutor the verified badge. The only way is_verified changes.
@@ -402,6 +460,7 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`start_sos`**: Raise an SOS with a first position (inside Bangladesh). Pressing again does not create a second alert.
 - **`sync_agreement_classes`**: Internal: creates the next 4 weeks of classes for an active agreement, skipping past times, existing or cancelled slots and clashes with the tutor's other classes.
 - **`sync_my_agreement_classes`**: Tops up the calendar of every active agreement the signed-in person is part of. Called when the chat or classes page opens.
+- **`unblock_user`**: Remove a block you made.
 - **`withdraw_application`**: Take back an application or invitation you started.
 
 ## Changing the database

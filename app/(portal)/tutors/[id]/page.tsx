@@ -5,6 +5,7 @@ import { getAuthUser } from '@/lib/auth';
 import { getTutorProfile, myOpenPosts } from '@/lib/portal/queries';
 import { requireUser } from '@/lib/auth';
 import InviteForm from '@/app/component/portal/InviteForm';
+import SafetyActions from '@/app/component/portal/SafetyActions';
 import { GENDER_LABEL, budget } from '@/lib/portal/labels';
 import { Card, Pill, Stars, btnPrimary, timeAgo } from '@/app/component/portal/ui';
 
@@ -69,6 +70,10 @@ export default async function TutorProfilePage({ params }: { params: Promise<{ i
           </div>
         )}
       </section>
+
+      {me && me.id !== tutor.tutorId && (
+        <SafetyActions userId={tutor.tutorId} name={tutor.fullName ?? 'this tutor'} back={`/tutors/${tutor.tutorId}`} allowBlock={me.role === 'student'} />
+      )}
     </div>
   );
 }

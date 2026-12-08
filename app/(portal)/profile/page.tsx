@@ -1,6 +1,6 @@
 import { BadgeCheck } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
-import { getMyProfile, listAreas, listSubjects, myEmergencyContact, myVerification } from '@/lib/portal/queries';
+import { getMyProfile, listAreas, listSubjects, myBlocks, myEmergencyContact, myVerification } from '@/lib/portal/queries';
 import { saveProfile } from '@/lib/portal/actions';
 import { CLASS_LEVELS, CLASS_LEVEL_LABEL, CURRICULUMS, CURRICULUM_LABEL, GENDERS, GENDER_LABEL } from '@/lib/portal/labels';
 import { Card, Field, PageHeader, btnPrimary, inputCls } from '@/app/component/portal/ui';
@@ -9,14 +9,15 @@ import LocationCard from '@/app/component/portal/LocationCard';
 import VerificationCard from '@/app/component/portal/VerificationCard';
 import EmergencyContactCard from '@/app/component/portal/EmergencyContactCard';
 import ActionForm from '@/app/component/portal/ActionForm';
+import { BlockedCard, DeleteAccountCard } from '@/app/component/portal/AccountCards';
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requirePage();
   const sp = await searchParams;
-  const [me, areas, subjects, verification, contact] = await Promise.all([
+  const [me, areas, subjects, verification, contact, blocked] = await Promise.all([
     getMyProfile(user.id), listAreas(), listSubjects(),
     user.role === 'tutor' ? myVerification(user.id) : Promise.resolve(null),
-    myEmergencyContact(user.id),
+    myEmergencyContact(user.id), myBlocks(user.id),
   ]);
   if (!me) return null;
 
@@ -116,6 +117,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
         <LocationCard role={me.role} sharing={me.showOnMap} since={me.locationUpdatedAt} />
         {isTutor && <VerificationCard verified={me.isVerified} latest={verification} />}
         <EmergencyContactCard contact={contact} />
+        <BlockedCard blocked={blocked} />
+        <DeleteAccountCard />
       </div>
     </div>
   );

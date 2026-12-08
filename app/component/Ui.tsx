@@ -73,7 +73,7 @@ export default function HomeUI({ featured = [] }: { featured?: TutorCard[] }) {
       </main>
 
       <footer className="py-8 text-center text-zinc-600 text-xs border-t border-zinc-900">
-        ScholarGrid · Home tutoring in Dhaka
+        ScholarGrid · Home tutoring in Dhaka · <Link href="/terms" className="hover:text-zinc-400">Terms</Link> · <Link href="/privacy" className="hover:text-zinc-400">Privacy</Link>
       </footer>
     </div>
   );

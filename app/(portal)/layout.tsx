@@ -76,6 +76,9 @@ export default async function PortalLayout({ children }: { children: ReactNode }
           sits on top of the last button (e.g. "Save profile"). */}
       {user && sos && <SosButton activeAlertId={sos.alertId} hasContact={sos.hasContact} />}
       <main className="max-w-5xl mx-auto px-4 pt-8 pb-28 [overflow-wrap:anywhere]">{children}</main>
+      <footer className="pb-24 text-center text-xs text-zinc-600">
+        <Link href="/terms" className="hover:text-zinc-400">Terms</Link> · <Link href="/privacy" className="hover:text-zinc-400">Privacy</Link>
+      </footer>
     </div>
   );
 }
