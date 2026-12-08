@@ -326,6 +326,13 @@ export type Agreement = {
   monthlyFee: number; days: number[]; classTime: string; durationMinutes: number; startDate: string; notes: string | null;
   createdAt: string; endedAt: string | null; endReason: string | null;
   heldThisMonth: number; plannedThisMonth: number; nextClassAt: string | null;
+  /** Fee record, newest month first (only filled in for one conversation's agreements). */
+  months: FeeMonth[];
+};
+export type FeeMonth = {
+  month: string; label: string; held: number; planned: number;
+  paymentId: string | null; amount: number | null; method: string | null;
+  status: 'paid' | 'confirmed' | 'disputed' | null;
 };
 
 /**
@@ -337,8 +344,8 @@ export async function myAgreements(userId: string, applicationId?: string): Prom
   return withUser(userId, (tx) => agreementsIn(tx, userId, applicationId));
 }
 
-function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<Agreement[]> {
-  return rows<Agreement>(tx, sql`
+async function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<Agreement[]> {
+  const list = await rows<Omit<Agreement, 'months'>>(tx, sql`
     select g.id, g.application_id as "applicationId", g.status, tp.title as "postTitle", pr.full_name as "partnerName",
            (g.student_id = ${userId}) as "iAmStudent", (g.proposed_by = ${userId}) as "proposedByMe",
            (g.ended_by is not distinct from ${userId}::uuid) as "endedByMe",
@@ -362,6 +369,26 @@ function agreementsIn(tx: Tx, userId: string, applicationId?: string): Promise<A
     where ${applicationId ? sql`g.application_id = ${applicationId}::uuid` : sql`true`}
     order by (g.status in ('proposed', 'active')) desc, g.created_at desc
     limit 50`);
+  const withFees = applicationId ? list.filter((g) => g.status === 'active' || g.status === 'ended').map((g) => g.id) : [];
+  const months = withFees.length ? await rows<FeeMonth & { agreementId: string }>(tx, sql`
+    select g.id as "agreementId", to_char(m.month, 'YYYY-MM-DD') as month, to_char(m.month, 'FMMonth YYYY') as label,
+           (select count(*)::int from app.class_sessions cs where cs.agreement_id = g.id and cs.status = 'completed'
+               and date_trunc('month', cs.scheduled_at at time zone 'Asia/Dhaka') = m.month) as held,
+           (select count(*)::int from app.class_sessions cs where cs.agreement_id = g.id and cs.status <> 'cancelled'
+               and date_trunc('month', cs.scheduled_at at time zone 'Asia/Dhaka') = m.month) as planned,
+           f.id as "paymentId", f.amount, f.method, f.status
+    from app.agreements g
+    cross join lateral generate_series(
+      date_trunc('month', g.start_date::timestamp),
+      case when g.status = 'ended' then date_trunc('month', g.ended_at at time zone 'Asia/Dhaka')
+           else date_trunc('month', now() at time zone 'Asia/Dhaka') + interval '1 month' end,
+      interval '1 month') as m(month)
+    left join app.fee_payments f on f.agreement_id = g.id and f.month = m.month::date
+    where g.id = any(${`{${withFees.join(',')}}`}::uuid[])
+      -- next month only shows once someone has paid it in advance
+      and (m.month <= date_trunc('month', now() at time zone 'Asia/Dhaka') or f.id is not null)
+    order by m.month desc`) : [];
+  return list.map((g) => ({ ...g, months: months.filter((m) => m.agreementId === g.id).slice(0, 12) }));
 }
 
 // ── SOS ────────────────────────────────────────────────────────────────────

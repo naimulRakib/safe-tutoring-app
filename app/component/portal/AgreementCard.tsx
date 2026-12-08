@@ -3,6 +3,7 @@ import { acceptAgreement, declineAgreement, endAgreement, proposeAgreement } fro
 import type { Agreement } from '@/lib/portal/queries';
 import { classTime, nowDhakaInput } from '@/lib/portal/time';
 import ActionForm from './ActionForm';
+import FeeLedger from './FeeLedger';
 import SubmitButton from './SubmitButton';
 import { Card, Field, btnDanger, btnGhost, btnPrimary, inputCls } from './ui';
 
@@ -99,6 +100,7 @@ export default function AgreementCard({
           {open.nextClassAt && <p className="flex items-center gap-1.5 text-zinc-300"><CalendarDays size={14} /> Next: {classTime(open.nextClassAt)}</p>}
         </div>
         <p className="text-xs text-zinc-500">Classes are put on the calendar automatically, 4 weeks ahead. Each one still uses the check-in code.</p>
+        <FeeLedger g={open} back={back} />
         <details className="text-sm">
           <summary className="cursor-pointer text-zinc-400 hover:text-white">End this agreement</summary>
           <form action={endAgreement} className="mt-3 space-y-3">
@@ -170,6 +172,12 @@ export default function AgreementCard({
         </p>
       )}
       <ProposeForm applicationId={applicationId} from={lastEnded} submitLabel="Send terms" />
+      {lastEnded && lastEnded.months.length > 0 && (
+        <details className="text-sm border-t border-zinc-800 pt-3">
+          <summary className="cursor-pointer text-zinc-400 hover:text-white">Fees of the previous agreement</summary>
+          <div className="mt-3"><FeeLedger g={lastEnded} back={back} /></div>
+        </details>
+      )}
     </Card>
   );
 }

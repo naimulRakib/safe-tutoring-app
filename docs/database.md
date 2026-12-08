@@ -6,7 +6,7 @@
 
 They are in a database section (a *schema*) called **`app`**, not Supabase's default `public`.
 In the Supabase dashboard open **Table Editor**, and in the schema dropdown at the top-left choose **`app`**:
-all 17 tables, their columns and the data appear there.
+all 19 tables, their columns and the data appear there.
 
 (`auth.users` is Supabase's own login table; every `app.profiles` row has the same id as a login.)
 
@@ -27,8 +27,11 @@ erDiagram
   APPLICATIONS ||--o{ CLASS_SESSIONS : "application_id"
   PROFILES ||--o{ CLASS_SESSIONS : "created_by"
   APPLICATIONS ||--o{ CLASS_SESSIONS : "tutor_id"
+  AGREEMENTS ||--o{ FEE_PAYMENTS : "agreement_id"
+  PROFILES ||--o{ FEE_PAYMENTS : "marked_by"
   APPLICATIONS ||--o{ MESSAGES : "application_id"
   PROFILES ||--o{ MESSAGES : "sender_id"
+  PROFILES ||--o{ NOTIFICATIONS : "user_id"
   TUITION_POSTS ||--o{ POST_SUBJECTS : "post_id"
   SUBJECTS ||--o{ POST_SUBJECTS : "subject_id"
   AREAS ||--o{ PROFILES : "area_id"
@@ -131,6 +134,23 @@ A scheduled class between a tutor and a student (after the tutor was accepted): 
 | `created_at` | timestamp with time zone |  |  |
 | `agreement_id` | uuid |  | links to `agreements.id`. The agreement that put this class on the calendar, if any. |
 
+### `fee_payments`
+
+Monthly fee record of an agreement (no money moves through the app). The student marks a month paid with amount and method; the tutor confirms or says not received; the tutor can also record a payment directly. A confirmed month is settled for good. One row per agreement per month.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | uuid |  | primary key |
+| `agreement_id` | uuid | yes | links to `agreements.id` |
+| `month` | date | yes |  |
+| `amount` | integer | yes |  |
+| `method` | payment_method | yes |  |
+| `note` | text |  |  |
+| `status` | payment_status | yes |  |
+| `marked_by` | uuid | yes | links to `profiles.id` |
+| `marked_at` | timestamp with time zone |  |  |
+| `answered_at` | timestamp with time zone |  |  |
+
 ### `messages`
 
 Chat messages. Every message belongs to one application, so only the two people involved can see it.
@@ -142,6 +162,22 @@ Chat messages. Every message belongs to one application, so only the two people 
 | `sender_id` | uuid | yes | links to `profiles.id` |
 | `body` | text | yes |  |
 | `created_at` | timestamp with time zone |  |  |
+
+### `notifications`
+
+In-app notices ("Rahim applied", "terms accepted", "new message"...). Written ONLY by database triggers, so every change notifies the same way and nobody can fake one; each person reads their own and marks them read. One unread message notice per conversation, refreshed by later messages.
+
+| Column | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | bigint | yes | primary key |
+| `user_id` | uuid | yes | links to `profiles.id` |
+| `kind` | text | yes |  |
+| `title` | text | yes |  |
+| `body` | text |  |  |
+| `link` | text | yes |  |
+| `ref_id` | uuid |  |  |
+| `created_at` | timestamp with time zone |  |  |
+| `read_at` | timestamp with time zone |  |  |
 
 ### `post_subjects`
 
@@ -325,6 +361,9 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`check_in`**: The tutor enters the code. A wrong code is counted and remembered; after 5 wrong codes it stops working until the student shows a new one.
 - **`close_post`**: A student closes their own request; anyone still waiting is marked not selected.
 - **`complete_class`**: The student confirms the class is finished (the tutor can only do so 2 hours after it was due to end).
+- **`confirm_fee_payment`**: The tutor answers a payment the student marked: received (settled) or not received (the student can mark it again). Notifies the student.
+- **`dhaka_label`**: Internal: formats a time as Dhaka time for notification text.
+- **`display_name`**: Internal: a person's name for notification text.
 - **`end_agreement`**: Either person ends an active agreement with a reason (future classes are cancelled), or the proposer takes back a waiting proposal.
 - **`handle_new_user`**: Runs when someone signs up: creates their profile (role and name from signup) and the student or tutor details row.
 - **`hide_my_location`**: Stop sharing and delete my stored location.
@@ -333,14 +372,24 @@ A tutor's request to be verified: which kind of document, where the file is (in 
 - **`is_connected`**: Helper for security rules: do I have an accepted application with this person? (unlocks phone numbers)
 - **`is_party`**: Helper for security rules: am I one of the two people in this application?
 - **`map_for_me`**: The map and matching: tutors for a student, requests for a tutor, each with a score, reasons and distance. The only way to read locations.
+- **`mark_notifications_read`**: Marks the signed-in person's notifications read: all, or those linking to one page. Clears their read notices older than 90 days.
 - **`match_reasons`**: Internal: the plain-words reasons shown next to a score.
 - **`match_score`**: Internal: the 0–100 score (subjects 35, distance 25, budget 20, verified 10, rating 10).
+- **`month_label`**: Internal: "December 2026" for notification text.
 - **`my_active_sos`**: Do I have an active alert? (so the SOS bar survives moving between pages)
 - **`my_emergency_contact`**: My own emergency contact. Returns only the caller's own.
+- **`notify`**: Internal: writes one notification (message notices for the same conversation are merged).
+- **`on_agreement_change`**: Trigger: notifies about proposed, accepted, declined and ended agreements.
+- **`on_application_change`**: Trigger: notifies about new applications/invitations and when they are accepted, declined, filled or withdrawn.
+- **`on_class_change`**: Trigger: notifies the other person when someone schedules or cancels a class (not the automatic agreement calendar).
+- **`on_message`**: Trigger: notifies the other person of a new message (not the first message of an invitation, which already notified them).
+- **`on_review`**: Trigger: tells the tutor about a new review.
+- **`on_verification_reviewed`**: Trigger: tells the tutor the verification result.
 - **`owns_post`**: Helper for security rules: is this my request?
 - **`post_is_open`**: Helper for security rules: is this request still open?
 - **`propose_agreement`**: Either person proposes terms once the tutor is accepted (replacing a proposal still waiting). Checks fee, days, time, length and start date.
 - **`pt`**: Internal: builds a map point from a latitude and longitude.
+- **`record_fee_payment`**: Student marks a month paid (waits for the tutor) or the tutor records it received (settled). Months from the agreement start to next month, or to the month it ended.
 - **`reject_application`**: Decline a pending application or invitation (only the person who did not start it).
 - **`resolve_sos`**: Close an alert: the person ("I am safe") or an admin.
 - **`respond_agreement`**: The OTHER person accepts (agreement becomes active and its classes for the next 4 weeks are created) or declines.
