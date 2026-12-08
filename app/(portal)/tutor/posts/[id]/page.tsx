@@ -27,7 +27,7 @@ export default async function TutorPostPage({
       <Notice error={sp.error} />
       <Card>
         <div className="flex items-start justify-between gap-3">
-          <h1 className="text-2xl font-black tracking-tight">{post.title}</h1>
+          <h1 className="text-2xl font-black tracking-tight break-words min-w-0">{post.title}</h1>
           <StatusBadge status={post.status} />
         </div>
         <PostSummary post={post} />

@@ -36,7 +36,7 @@ export default async function ChatPage({
       <Card>
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-black tracking-tight flex items-center gap-1.5">
+            <h1 className="text-xl font-black tracking-tight flex items-center gap-1.5 break-words">
               {chat.otherName}
               {chat.otherIsVerified && <BadgeCheck size={18} className="text-emerald-400" aria-label="Verified" />}
             </h1>
