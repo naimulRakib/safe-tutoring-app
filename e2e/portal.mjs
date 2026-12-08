@@ -57,7 +57,7 @@ async function login(page, who) {
   await page.goto(`${BASE}/login`);
   await page.fill('input[type=email]', who.email);
   await page.fill('input[type=password]', PASSWORD);
-  await page.getByRole('button', { name: /initialize session/i }).click();
+  await page.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click();
 }
 
 const browser = await chromium.launch({

@@ -10,7 +10,7 @@ import { fetchUnreadCount } from '@/lib/portal/actions';
  * comes with every page; while the tab is open it is also re-checked quietly
  * every 30 seconds, so a new application or message shows without reloading.
  */
-export default function NotificationBell({ initial }: { initial: number }) {
+export default function NotificationBell({ initial, label: word = 'Notifications', unreadWord = 'unread' }: { initial: number; label?: string; unreadWord?: string }) {
   const [count, setCount] = useState(initial);
   useEffect(() => { const t = setTimeout(() => setCount(initial), 0); return () => clearTimeout(t); }, [initial]);
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function NotificationBell({ initial }: { initial: number }) {
     return () => clearInterval(id);
   }, []);
 
-  const label = count ? `Notifications, ${count} unread` : 'Notifications';
+  const label = count ? `${word}, ${count} ${unreadWord}` : word;
   return (
     <Link href="/notifications" aria-label={label} title={label} data-testid="bell"
       className="relative px-2.5 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 shrink-0">

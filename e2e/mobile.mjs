@@ -41,7 +41,7 @@ try {
     results.push({ label, status: resp?.status(), ms, horizontalScroll: tooWide, offenders, smallTapTargets: smallTargets });
     await page.screenshot({ path: `e2e-shots/mobile-${label}.png`, fullPage: true });
   };
-  const login = async (u) => { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); const p = await ctx.newPage(); p.setDefaultTimeout(30000); await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW); await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/); return p; };
+  const login = async (u) => { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); const p = await ctx.newPage(); p.setDefaultTimeout(30000); await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW); await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/); return p; };
   const anon = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   await visit(anon, 'landing', '/');
   await visit(anon, 'login', '/login');

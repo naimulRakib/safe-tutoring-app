@@ -27,7 +27,7 @@ try {
   await apply(pA, T1); await apply(pA, T2); await apply(pB, T1);
   for (const u of [S, T1]) await sql`update app.profiles set full_name = ${'Btn ' + u.email.split('-')[3]}, area_id = ${area.id} where id = ${u.id}`;
 
-  const login = async (u) => { const p = await (await browser.newContext()).newPage(); p.setDefaultTimeout(20000); await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW); await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(profile|student|tutor)/); return p; };
+  const login = async (u) => { const p = await (await browser.newContext()).newPage(); p.setDefaultTimeout(20000); await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW); await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(profile|student|tutor)/); return p; };
   const sp = await login(S), tp = await login(T1);
 
   console.log('\nStudent, on one request page');

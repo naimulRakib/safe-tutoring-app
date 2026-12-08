@@ -34,7 +34,7 @@ try {
     const p = await ctx.newPage(); p.setDefaultTimeout(30000);
     if (user) {
       await p.goto(`${BASE}/login`); await p.fill('input[type=email]', user.email); await p.fill('input[type=password]', PW);
-      await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home|admin)/);
+      await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home|admin)/);
     }
     for (const path of paths) {
       await p.goto(BASE + path); await p.waitForLoadState('networkidle');

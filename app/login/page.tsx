@@ -1,68 +1,52 @@
 'use client';
 
-import { createClient } from '@/app/utils/supabase/client';
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  LockKeyhole,
-  Mail,
-  ChevronRight,
-  Terminal,
-  BookOpen
-} from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { BookOpen, ChevronRight, LockKeyhole, Mail } from 'lucide-react';
+import { createClient } from '@/app/utils/supabase/client';
+import { LanguageToggle, useT } from '@/app/component/LangProvider';
 
 export default function LoginPage() {
   const supabase = createClient();
   const router = useRouter();
-  
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const t = useT();
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
-  // 1. Check if ALREADY logged in
+  // Already signed in? Go straight in.
   useEffect(() => {
-    const checkSession = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          router.replace('/home');
-        } else {
-          setCheckingAuth(false);
-        }
-      } catch {
-        setCheckingAuth(false);
-      }
-    };
-    checkSession();
+    supabase.auth.getUser()
+      .then(({ data: { user } }) => (user ? router.replace('/home') : setCheckingAuth(false)))
+      .catch(() => setCheckingAuth(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
-  // 2. Handle Login
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
     setLoading(true);
-
+    setError(null);
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({ 
-        email, 
-        password 
-      });
-
-      if (error) throw error;
-
+      const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) {
+        setError(/confirm/i.test(error.message) ? t('login.err.unconfirmed')
+          : /invalid|credentials|banned/i.test(error.message) ? t('login.err.wrong') : t('login.err.other'));
+        return;
+      }
       if (data.session) {
-        // Return to the page that sent them here (set by the route protection),
-        // but only ever to a path on this site.
+        // Back to the page that sent them here (set by the route protection), only ever a path on this site.
         const next = new URLSearchParams(window.location.search).get('next');
         const safeNext = next && /^\/[A-Za-z0-9/_\-]*$/.test(next) && !next.startsWith('//') ? next : '/home';
         router.refresh();
         router.replace(safeNext);
       }
-    } catch (err) {
-      alert(err instanceof Error && err.message ? err.message : 'Login failed');
+    } catch {
+      setError(t('login.err.other'));
     } finally {
       setLoading(false);
     }
@@ -70,128 +54,60 @@ export default function LoginPage() {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin shadow-[0_0_15px_rgba(16,185,129,0.4)]"></div>
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center" aria-busy="true">
+        <div className="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[#050505] text-white font-sans selection:bg-emerald-500/30 relative overflow-hidden flex items-center justify-center p-6">
-      
-      {/* Background Grid Pattern */}
-      <div className="fixed inset-0 z-0 opacity-20 pointer-events-none" 
-           style={{ backgroundImage: `radial-gradient(#10b981 0.5px, transparent 0.5px)`, backgroundSize: '30px 30px' }}>
-      </div>
+  const input = 'w-full bg-zinc-950/50 border border-zinc-800 rounded-2xl py-4 pl-12 pr-4 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/30 transition-all';
 
-      {/* Background Ambient Glows */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-emerald-900/10 rounded-full blur-[120px] animate-pulse" />
-        <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] bg-cyan-900/10 rounded-full blur-[120px] animate-pulse delay-1000" />
-      </div>
+  return (
+    <div className="min-h-screen bg-[#050505] text-white relative overflow-hidden flex items-center justify-center p-6">
+      <div className="fixed inset-0 z-0 opacity-20 pointer-events-none"
+        style={{ backgroundImage: 'radial-gradient(#10b981 0.5px, transparent 0.5px)', backgroundSize: '30px 30px' }} />
+      <div className="absolute top-4 right-4 z-10"><LanguageToggle /></div>
 
       <main className="w-full max-w-md relative z-10">
-        
-        {/* Logo Section */}
-        <div className="text-center mb-10">
-            <div className="inline-flex items-center gap-3 font-black text-3xl tracking-tighter group cursor-pointer">
-              <div className="w-10 h-10 bg-emerald-500 text-black rounded-xl flex items-center justify-center shadow-[0_0_20px_rgba(16,185,129,0.4)] group-hover:scale-110 transition-transform">
-                <BookOpen size={24} />
-              </div>
-              <span className="uppercase">
-                Scholar<span className="text-emerald-500">Grid</span>
-              </span>
-            </div>
-          <p className="text-zinc-500 text-xs font-mono mt-3 uppercase tracking-[0.3em]">Authorized Access Only</p>
+        <div className="text-center mb-8">
+          <Link href="/" className="inline-flex items-center gap-3 font-black text-3xl tracking-tight">
+            <span className="w-10 h-10 bg-emerald-500 text-black rounded-xl flex items-center justify-center"><BookOpen size={24} /></span>
+            Scholar<span className="text-emerald-500 -ml-3">Grid</span>
+          </Link>
         </div>
 
-        {/* Login Form Container */}
-        <div className="backdrop-blur-xl bg-zinc-900/40 border border-zinc-800 rounded-[2.5rem] p-8 shadow-2xl relative overflow-hidden group">
-          
-          {/* Scanning Line Animation */}
-          <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-emerald-500/50 to-transparent animate-[scan_4s_linear_infinite]" />
+        <div className="bg-zinc-900/40 border border-zinc-800 rounded-[2rem] p-8 shadow-2xl">
+          <h1 className="text-2xl font-black">{t('login.title')}</h1>
+          <p className="text-sm text-zinc-400 mt-1">{t('login.subtitle')}</p>
 
-          <form onSubmit={handleLogin} className="space-y-6 relative z-10">
-            <div className="space-y-5">
-              
-              {/* Email Input */}
-              <div className="space-y-2 group">
-                <label className="text-[10px] font-black font-mono text-zinc-500 ml-1 uppercase tracking-widest flex items-center gap-2">
-                  <Terminal size={10} className="text-emerald-500" /> Identifier_Email
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-zinc-600 absolute left-4 top-1/2 -translate-y-1/2 group-focus-within:text-emerald-500 transition-colors" />
-                  <input 
-                    type="email" 
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    placeholder="name@provider.com"
-                    className="w-full bg-zinc-950/50 border border-zinc-800 rounded-2xl py-4 pl-12 pr-4 text-sm text-white placeholder-zinc-700 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/20 transition-all"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Password Input */}
-              <div className="space-y-2 group">
-                <label className="text-[10px] font-black font-mono text-zinc-500 ml-1 uppercase tracking-widest flex items-center gap-2">
-                  <Terminal size={10} className="text-emerald-500" /> Encrypted_Passphrase
-                </label>
-                <div className="relative">
-                  <LockKeyhole className="w-4 h-4 text-zinc-600 absolute left-4 top-1/2 -translate-y-1/2 group-focus-within:text-emerald-500 transition-colors" />
-                  <input 
-                    type="password" 
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    className="w-full bg-zinc-950/50 border border-zinc-800 rounded-2xl py-4 pl-12 pr-4 text-sm text-white placeholder-zinc-700 focus:outline-none focus:border-emerald-500/50 focus:ring-1 focus:ring-emerald-500/20 transition-all"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            <button 
-              type="submit" 
-              disabled={loading}
-              className="w-full bg-emerald-500 text-black font-black py-4 rounded-2xl hover:bg-emerald-400 hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] transition-all active:scale-[0.98] disabled:opacity-50 flex justify-center items-center gap-3 uppercase text-xs tracking-widest"
-            >
-              {loading ? (
-                <div className="w-5 h-5 border-2 border-black/30 border-t-black rounded-full animate-spin"></div>
-              ) : (
-                <>Initialize Session <ChevronRight size={18} /></>
-              )}
+          <form onSubmit={handleLogin} className="space-y-5 mt-6">
+            {error && <p role="alert" data-testid="login-error" className="bg-red-500/10 border border-red-500/30 text-red-300 text-sm rounded-xl px-4 py-3">{error}</p>}
+            <label className="block space-y-2">
+              <span className="text-sm font-medium text-zinc-300">{t('login.email')}</span>
+              <span className="relative block">
+                <Mail className="w-4 h-4 text-zinc-500 absolute left-4 top-1/2 -translate-y-1/2" aria-hidden />
+                <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
+              </span>
+            </label>
+            <label className="block space-y-2">
+              <span className="text-sm font-medium text-zinc-300">{t('login.password')}</span>
+              <span className="relative block">
+                <LockKeyhole className="w-4 h-4 text-zinc-500 absolute left-4 top-1/2 -translate-y-1/2" aria-hidden />
+                <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className={input} />
+              </span>
+            </label>
+            <button type="submit" disabled={loading}
+              className="w-full bg-emerald-500 text-black font-black py-4 rounded-2xl hover:bg-emerald-400 transition-all active:scale-[0.98] disabled:opacity-50 flex justify-center items-center gap-2">
+              {loading ? <span className="w-5 h-5 border-2 border-black/30 border-t-black rounded-full animate-spin" aria-label="…" /> : <>{t('login.submit')} <ChevronRight size={18} aria-hidden /></>}
             </button>
           </form>
 
-          {/* Links */}
-          <div className="mt-8 pt-6 border-t border-zinc-800 text-center space-y-4">
-            <Link href="/forgot-password" className="block text-xs text-zinc-400 hover:text-emerald-400 transition-colors">
-              Forgot your password?
-            </Link>
-            <Link 
-              href="/signup"
-              className="block text-[10px] font-black uppercase tracking-widest text-zinc-500 hover:text-emerald-400 transition-colors"
-            >
-              Request New Identity Profile
-            </Link>
+          <div className="mt-6 pt-6 border-t border-zinc-800 text-center space-y-3 text-sm">
+            <Link href="/forgot-password" className="block text-zinc-400 hover:text-emerald-400">{t('login.forgot')}</Link>
+            <p className="text-zinc-400">{t('login.new')} <Link href="/signup" className="text-emerald-400 font-bold hover:text-emerald-300">{t('login.create')}</Link></p>
           </div>
         </div>
-
-        {/* Footer info */}
-        <p className="text-center mt-10 text-[10px] font-mono text-zinc-600 uppercase tracking-[0.2em]">
-          ScholarGrid Secure Core // v1.0.4
-        </p>
       </main>
-
-      <style jsx global>{`
-        @keyframes scan {
-          0% { transform: translateY(0); opacity: 0; }
-          10% { opacity: 1; }
-          90% { opacity: 1; }
-          100% { transform: translateY(460px); opacity: 0; }
-        }
-      `}</style>
     </div>
   );
 }

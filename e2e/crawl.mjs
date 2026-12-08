@@ -36,7 +36,7 @@ try {
     p.on('response', (r) => { const u = r.url(); if (u.startsWith(BASE) && r.status() >= 400 && !u.includes('_rsc')) note(`HTTP ${r.status()}`, u.replace(BASE, '')); });
     if (user) {
       await p.goto(`${BASE}/login`); await p.fill('input[type=email]', user.email); await p.fill('input[type=password]', PW);
-      await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
+      await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
     }
     const seen = new Set(); let queue = [user ? '/home' : '/']; let visited = 0;
     for (let depth = 0; depth < 3 && queue.length; depth++) {

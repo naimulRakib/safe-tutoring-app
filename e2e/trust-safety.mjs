@@ -37,7 +37,7 @@ try {
     const p = await ctx.newPage(); p.setDefaultTimeout(MS);
     p.on('dialog', (d) => d.accept());
     await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW);
-    await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home|admin)/);
+    await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home|admin)/);
     return p;
   };
   const sp = await login(S), tp = await login(T), ap = await login(A);
@@ -131,7 +131,7 @@ try {
     if (p.full_name !== 'Deleted user' || !p.deleted_at || !u.email.startsWith('deleted-') || !u.banned_until) throw new Error(JSON.stringify({ ...p, ...u }));
     const q = await (await browser.newContext()).newPage(); q.setDefaultTimeout(MS);
     await q.goto(`${BASE}/login`); await q.fill('input[type=email]', S.email); await q.fill('input[type=password]', PW);
-    await q.getByRole('button', { name: /initialize session/i }).click();
+    await q.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click();
     await q.waitForTimeout(3000);
     if (!q.url().includes('/login')) throw new Error('could still sign in: ' + q.url());
   });
