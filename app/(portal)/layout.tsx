@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import NavPending from '@/app/component/portal/NavPending';
 import type { ReactNode } from 'react';
 import { GraduationCap } from 'lucide-react';
 import { requireUser, type AuthedUser } from '@/lib/auth';
@@ -51,7 +52,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
             <nav className="flex items-center gap-1 sm:gap-2 text-sm overflow-x-auto">
               {(user.isAdmin ? [...NAV[user.role], { href: '/admin', label: 'Admin' }] : NAV[user.role]).map((item) => (
                 <Link key={item.href} href={item.href} className="px-3 py-2 rounded-lg text-zinc-300 hover:text-white hover:bg-zinc-800/70 whitespace-nowrap">
-                  {item.label}
+                  {item.label}<NavPending />
                 </Link>
               ))}
               <form action={signOut}>

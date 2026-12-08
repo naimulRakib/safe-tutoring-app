@@ -166,6 +166,9 @@ export default function LoginPage() {
 
           {/* Links */}
           <div className="mt-8 pt-6 border-t border-zinc-800 text-center space-y-4">
+            <Link href="/forgot-password" className="block text-xs text-zinc-400 hover:text-emerald-400 transition-colors">
+              Forgot your password?
+            </Link>
             <Link 
               href="/signup"
               className="block text-[10px] font-black uppercase tracking-widest text-zinc-500 hover:text-emerald-400 transition-colors"
