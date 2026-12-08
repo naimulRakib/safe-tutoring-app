@@ -664,6 +664,58 @@ async function main() {
         if (r.id === al) throw new Error('reused the closed alert');
       });
 
+      console.log('\nNotifications (written by the database, read only by their owner)');
+      const titles = async (uid: string, kind: string) =>
+        (await tx`select title from app.notifications where user_id = ${uid} and kind = ${kind} order by id`).map((r) => r.title as string);
+      await ok(tx, 'the student was told about each application', OWNER, async () => {
+        if ((await titles(S1, 'application')).length < 2) throw new Error(JSON.stringify(await titles(S1, 'application')));
+      });
+      await ok(tx, 'the accepted tutor was told; the other applicant heard the request was filled', OWNER, async () => {
+        const a = await titles(T1, 'accepted'), f = await titles(T2, 'filled');
+        if (!a.length || !f.length) throw new Error(JSON.stringify({ a, f }));
+      });
+      await ok(tx, 'an invited tutor was told (once, not again for the invitation\'s first message)', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where user_id = ${T2} and kind = 'invite'`;
+        const [m] = await tx`select count(*)::int n from app.notifications n join app.applications a on a.id = n.ref_id
+                             where n.user_id = ${T2} and n.kind = 'message' and a.initiated_by = 'student'`;
+        if (r.n < 1 || m.n !== 0) throw new Error(JSON.stringify({ invites: r.n, messages: m.n }));
+      });
+      await ok(tx, 'agreements: proposed, accepted and ended (with the reason) were announced', OWNER, async () => {
+        const toT1 = await titles(T1, 'agreement'), toS1 = await titles(S1, 'agreement');
+        const [e] = await tx`select body from app.notifications where user_id = ${S1} and title like '%ended the tuition agreement'`;
+        if (!toT1.some((t) => /proposed tuition terms/.test(t)) || !toS1.some((t) => /accepted your terms/.test(t)) || e?.body !== '“Moving to Chattogram”')
+          throw new Error(JSON.stringify({ toT1, toS1, e }));
+      });
+      await ok(tx, 'a class cancelled by a person is announced; the ones cancelled by ending an agreement are not', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and title like '%cancelled a class'`;
+        if (r.n !== 1) throw new Error(`tutor got ${r.n} cancellation notices`);
+      });
+      await ok(tx, 'the automatic weekly classes did not each send a notice', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where title like '%scheduled a class' and ref_id in (select id from app.class_sessions where agreement_id is not null)`;
+        if (r.n !== 0) throw new Error(String(r.n));
+      });
+      await ok(tx, 'verification and review results reached the tutor', OWNER, async () => {
+        if (!(await titles(T1, 'verification')).length || !(await titles(T1, 'review')).some((t) => t.startsWith('New review: ★'))) throw new Error('missing');
+      });
+      await rows(tx, 'you see only your own notifications', S2, `select 1 from app.notifications where user_id <> '${S2}'`, 0);
+      await denied(tx, 'a signed-out visitor sees none', null, (sp) => sp`select 1 from app.notifications`);
+      await denied(tx, 'nobody can write a notification for someone else', S1, (sp) => sp`
+        insert into app.notifications (user_id, kind, title, link) values (${T1}, 'accepted', 'fake', '/home')`);
+      await denied(tx, 'notifications cannot be edited directly', S1, (sp) => sp`update app.notifications set title = 'x' where user_id = ${S1}`);
+      await denied(tx, 'users cannot call the internal notify()', S1, (sp) => sp`select app.notify(${T1}, 'accepted', 'fake', null, '/home')`);
+      await ok(tx, 'opening a conversation marks only its notices read', S1, async (sp) => {
+        await sp`select app.mark_notifications_read(${'/chat/' + appT1})`;
+        const [a] = await sp`select count(*)::int n from app.notifications where read_at is null and link = ${'/chat/' + appT1}`;
+        const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
+        if (a.n !== 0 || b.n === 0) throw new Error(JSON.stringify({ thisChat: a.n, others: b.n }));
+      });
+      await ok(tx, '"mark all read" clears the rest, and only mine', S1, async (sp) => {
+        await sp`select app.mark_notifications_read()`;
+        const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
+        const [t] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and read_at is null`;
+        if (b.n !== 0 || t.n === 0) throw new Error(JSON.stringify({ mine: b.n, tutors: t.n }));
+      });
+
       throw ROLLBACK;
     });
   } catch (err) {
