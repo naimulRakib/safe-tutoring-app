@@ -4,6 +4,7 @@ import { createPost } from '@/lib/portal/actions';
 import { CLASS_LEVELS, CLASS_LEVEL_LABEL, GENDERS, GENDER_LABEL } from '@/lib/portal/labels';
 import { Card, Field, PageHeader, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
+import PostLocationField from '@/app/component/portal/PostLocationField';
 import ActionForm from '@/app/component/portal/ActionForm';
 
 export default async function NewPostPage() {
@@ -58,6 +59,7 @@ export default async function NewPostPage() {
               {GENDERS.map((g) => <option key={g} value={g}>{GENDER_LABEL[g]} tutor</option>)}
             </select>
           </Field>
+          <PostLocationField />
           <Field label="Anything else? (optional)" hint="Preferred time, medium, goals. Don't put your phone number or address here — it's public to tutors.">
             <textarea name="details" rows={4} maxLength={2000} className={inputCls} />
           </Field>

@@ -19,13 +19,21 @@ export default function TutorCardView({ tutor }: { tutor: TutorCard }) {
               {tutor.institution && <span className="flex items-center gap-1"><GraduationCap size={12} />{tutor.institution}</span>}
             </div>
           </div>
-          <span className="shrink-0"><Stars rating={tutor.avgRating} count={tutor.reviewCount} /></span>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {tutor.score != null && (
+              <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 rounded-full px-2.5 py-0.5 text-xs font-bold whitespace-nowrap">{tutor.score}% match</span>
+            )}
+            <Stars rating={tutor.avgRating} count={tutor.reviewCount} />
+          </div>
         </div>
         {tutor.subjectNames.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mt-3">
             {tutor.subjectNames.slice(0, 5).map((s) => <Pill key={s}>{s}</Pill>)}
             {tutor.subjectNames.length > 5 && <Pill>+{tutor.subjectNames.length - 5}</Pill>}
           </div>
+        )}
+        {tutor.reasons && tutor.reasons.length > 0 && (
+          <p className="text-xs text-zinc-400 mt-2">{tutor.reasons.slice(0, 3).join(' · ')}</p>
         )}
         <p className="text-sm text-zinc-400 mt-3">Fee: <span className="text-white font-semibold">{budget(tutor.rateMin, tutor.rateMax)}</span> / month</p>
       </Card>

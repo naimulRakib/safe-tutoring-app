@@ -10,19 +10,25 @@
     "analyze": "ANALYZE=true next build --webpack",
     "test": "jest",
     "db:apply": "tsx --env-file=.env.local db/scripts/apply.ts",
-    "db:test": "tsx --env-file=.env.local db/tests/rls-check.ts && tsx --env-file=.env.local db/tests/schema-drift.ts",
-    "db:studio": "drizzle-kit studio"
+    "db:test": "tsx --env-file=.env.local db/tests/rls-check.ts && tsx --env-file=.env.local db/tests/schema-drift.ts && tsx --env-file=.env.local db/scripts/verify-fresh.ts",
+    "db:studio": "drizzle-kit studio",
+    "db:migrate": "tsx --env-file=.env.local db/scripts/migrate.ts",
+    "db:verify-fresh": "tsx --env-file=.env.local db/scripts/verify-fresh.ts",
+    "db:docs": "tsx --env-file=.env.local db/scripts/docs.ts",
+    "e2e": "node --env-file=.env.local e2e/portal.mjs"
   },
   "dependencies": {
     "@next/bundle-analyzer": "^16.1.6",
     "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.89.0",
     "drizzle-orm": "^0.45.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.562.0",
     "next": "16.1.1",
     "postgres": "^3.4.8",
     "react": "19.2.3",
     "react-dom": "19.2.3",
+    "react-leaflet": "^5.0.0",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -30,6 +36,7 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@types/jest": "^30.0.0",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -38,6 +45,7 @@
     "eslint-config-next": "16.1.1",
     "jest": "^30.3.0",
     "jest-environment-jsdom": "^30.3.0",
+    "playwright-core": "^1.65.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

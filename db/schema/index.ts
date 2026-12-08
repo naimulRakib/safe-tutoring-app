@@ -7,10 +7,17 @@
  */
 
 import {
-  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey,
+  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType,
 } from 'drizzle-orm/pg-core';
 
 export const app = pgSchema('app');
+
+/** PostGIS geography(Point, 4326). Never selected directly: the database only returns it through map_for_me(). */
+const geography = customType<{ data: string; driverData: string }>({
+  dataType() {
+    return 'geography(Point, 4326)';
+  },
+});
 
 export const userRole = app.enum('user_role', ['student', 'tutor']);
 export const gender = app.enum('gender', ['male', 'female']);
@@ -18,11 +25,14 @@ export const classLevel = app.enum('class_level', ['primary', 'jsc', 'ssc', 'hsc
 export const curriculum = app.enum('curriculum', ['bangla_medium', 'english_version', 'english_medium', 'madrasah']);
 export const postStatus = app.enum('post_status', ['open', 'closed']);
 export const applicationStatus = app.enum('application_status', ['pending', 'accepted', 'rejected', 'withdrawn']);
+export const initiator = app.enum('initiator', ['tutor', 'student']);
 
 export const areas = app.table('areas', {
   id: smallint('id').primaryKey(),
   nameEn: text('name_en').notNull(),
   nameBn: text('name_bn'),
+  lat: doublePrecision('lat').notNull(),
+  lng: doublePrecision('lng').notNull(),
 });
 
 export const subjects = app.table('subjects', {
@@ -40,6 +50,10 @@ export const profiles = app.table('profiles', {
   areaId: smallint('area_id'),
   avatarUrl: text('avatar_url'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  // Exact location: only set when the user chooses to share it. Not readable directly.
+  location: geography('location'),
+  showOnMap: boolean('show_on_map').notNull(),
+  locationUpdatedAt: timestamp('location_updated_at', { withTimezone: true }),
 });
 
 export const studentDetails = app.table('student_details', {
@@ -80,6 +94,7 @@ export const tuitionPosts = app.table('tuition_posts', {
   details: text('details'),
   status: postStatus('status').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  location: geography('location'), // optional exact tutoring place; not readable directly
 });
 
 export const postSubjects = app.table('post_subjects', {
@@ -94,6 +109,7 @@ export const applications = app.table('applications', {
   message: text('message'),
   status: applicationStatus('status').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  initiatedBy: initiator('initiated_by').notNull(), // who started it: the tutor applied, or the student invited
 });
 
 export const messages = app.table('messages', {
@@ -110,6 +126,12 @@ export const reviews = app.table('reviews', {
   rating: smallint('rating').notNull(),
   comment: text('comment'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});
+
+export const schemaMigrations = app.table('schema_migrations', {
+  name: text('name').primaryKey(),
+  sha256: text('sha256').notNull(),
+  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull(),
 });
 
 export type Role = (typeof userRole.enumValues)[number];
