@@ -4,5 +4,5 @@
  * (chat, review) — returns `saved`, a counter that goes up on every success so
  * the form knows to refresh the page's data and clear itself.
  */
-export type FormState = { error: string | null; saved?: number };
+export type FormState = { error: string | null; saved?: number; info?: string }; // info: a message to show after success (e.g. the class code)
 export const initialFormState: FormState = { error: null };

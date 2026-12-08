@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
 import { createClient } from '@/app/utils/supabase/server';
 import { withUser, one, friendlyError } from './db';
-import { mapPins, type MapPin } from './queries';
+import { alertTrail, mapPins, sosFeed, type MapPin, type SosAlert } from './queries';
 import { CLASS_LEVELS, CURRICULUMS, GENDERS } from './labels';
 import type { FormState } from './form-state';
 
@@ -80,18 +80,20 @@ async function finish(okTo: string | null, errTo: string, work: () => Promise<vo
  * instead of redirecting; on success it redirects — or, with okTo = null,
  * stays on the page and returns an increased `saved` counter (see FormState).
  */
-async function formAction(prev: FormState, okTo: string | null, work: () => Promise<void | string>): Promise<FormState> {
+async function formAction(prev: FormState, okTo: string | null, work: () => Promise<void | string | { info: string }>): Promise<FormState> {
   let dest = okTo;
+  let info: string | undefined;
   try {
     const result = await work();
     if (typeof result === 'string') dest = result;
+    else if (result) info = result.info;
   } catch (err) {
     if (err instanceof AuthError) redirect('/login');
     return { error: err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err) };
   }
   refreshAfterWrite();
   if (dest) redirect(dest);
-  return { error: null, saved: (prev.saved ?? 0) + 1 };
+  return { error: null, saved: (prev.saved ?? 0) + 1, info };
 }
 
 const uuid = z.string().uuid('That item is not valid.');
@@ -377,5 +379,199 @@ export async function inviteTutor(prev: FormState, fd: FormData): Promise<FormSt
     const row = await withUser(user.id, (tx) => one<{ id: string }>(tx, sql`
       select app.invite_tutor(${postId}::uuid, ${tutorId}::uuid, ${message}) as id`));
     return `/chat/${row!.id}`;
+  });
+}
+
+// ── tutor verification ─────────────────────────────────────────────────────
+/** Throw a message that is safe to show to the user as-is. */
+const userError = (message: string) => new z.ZodError([{ code: 'custom', path: [], message }]);
+
+const DOCUMENT_TYPES: Record<string, { ext: string; magic: (b: Uint8Array) => boolean }> = {
+  'image/jpeg': { ext: 'jpg', magic: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  'image/png': { ext: 'png', magic: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 },
+  'image/webp': { ext: 'webp', magic: (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 },
+  'application/pdf': { ext: 'pdf', magic: (b) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 },
+};
+const MAX_DOCUMENT_BYTES = 4 * 1024 * 1024; // the storage bucket enforces the same limit
+
+/**
+ * A tutor uploads a student ID or certificate. The file goes into the PRIVATE
+ * "verification" bucket under their own user-id folder (storage rules let only
+ * them and admins read it), then a pending request is recorded.
+ */
+export async function submitVerification(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser({ role: 'tutor' });
+    const kind = z.enum(['student_id', 'certificate'], { message: 'Choose what you are uploading.' }).parse(fd.get('kind'));
+
+    const file = fd.get('document');
+    if (!(file instanceof File) || file.size === 0) throw userError('Please choose a file to upload.');
+    if (file.size > MAX_DOCUMENT_BYTES) throw userError('That file is too big. Please upload one under 4 MB (a phone photo of the document is usually fine).');
+    const type = DOCUMENT_TYPES[file.type];
+    if (!type) throw userError('Please upload a photo (JPG, PNG, WebP) or a PDF.');
+
+    // Check the real contents, not just the name or the type the browser claims.
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    if (!type.magic(head)) throw userError('That file does not look like a real ' + (type.ext === 'pdf' ? 'PDF' : 'photo') + '. Please try another.');
+
+    const path = `${user.id}/${crypto.randomUUID()}.${type.ext}`;
+    const supabase = await createClient(); // the user's own session: storage rules apply to them
+    const { error: uploadError } = await supabase.storage.from('verification').upload(path, file, { contentType: file.type, upsert: false });
+    if (uploadError) throw userError('The upload did not work. Please try again.');
+
+    try {
+      await withUser(user.id, (tx) => tx.execute(sql`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${user.id}, ${kind}, ${path})`));
+    } catch (err) {
+      await supabase.storage.from('verification').remove([path]); // don't leave an orphaned file behind
+      const code = (err as { cause?: { code?: string } })?.cause?.code;
+      if (code === '23505') throw userError('You already have a request waiting for review.');
+      throw err;
+    }
+  });
+}
+
+/** Admin: approve or reject a waiting request (the database re-checks the caller is an admin). */
+export async function reviewVerification(fd: FormData) {
+  return finish(null, '/admin?tab=verification', async () => {
+    const admin = await requireUser();
+    const id = uuid.parse(text(fd, 'requestId'));
+    const approve = text(fd, 'decision') === 'approve';
+    const note = z.string().max(500, 'The note can be at most 500 characters.').parse(text(fd, 'note'));
+    if (!approve && !note) throw userError('Please write a short reason so the tutor knows what to fix.');
+    await withUser(admin.id, (tx) => tx.execute(sql`select app.review_verification(${id}::uuid, ${approve}, ${note || null})`));
+  });
+}
+
+// ── classes and attendance ─────────────────────────────────────────────────
+// The app is for Dhaka, so the time a person types is Bangladesh time (UTC+6, no daylight saving).
+const dhakaTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Please choose the date and time of the class.');
+
+export async function scheduleClass(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const applicationId = uuid.parse(text(fd, 'applicationId'));
+    const when = dhakaTime.parse(text(fd, 'when'));
+    const duration = z.coerce.number().int().min(30, 'A class lasts at least 30 minutes.').max(240, 'A class lasts at most 4 hours.').parse(text(fd, 'duration'));
+    const kind = z.enum(['demo', 'regular']).parse(text(fd, 'kind') || 'regular');
+    const at = `${when}:00+06:00`;
+    await withUser(user.id, (tx) => tx.execute(sql`
+      select app.schedule_class(${applicationId}::uuid, ${at}::timestamptz, ${duration}::int, ${kind}::app.session_kind)`));
+  });
+}
+
+/** The student starts the class and is shown the code ONCE (only a hash is stored). */
+export async function startClass(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const id = uuid.parse(text(fd, 'sessionId'));
+    const row = await withUser(user.id, (tx) => one<{ code: string }>(tx, sql`select app.start_class(${id}::uuid) as code`));
+    return { info: `Show this code to the tutor when they arrive: ${row!.code}` };
+  });
+}
+
+/** The tutor enters the student's code. A wrong code is counted by the database (5 tries). */
+export async function checkInClass(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const id = uuid.parse(text(fd, 'sessionId'));
+    const code = z.string().regex(/^\d{4}$/, 'The code has 4 digits.').parse(text(fd, 'code'));
+    const result = await withUser(user.id, (tx) => one<{ r: { ok: boolean; attempts_left?: number } }>(tx, sql`
+      select app.check_in(${id}::uuid, ${code}) as r`));
+    // Thrown AFTER the transaction finished, so the database keeps the count of wrong guesses.
+    if (!result!.r.ok) {
+      const left = result!.r.attempts_left ?? 0;
+      throw userError(left > 0 ? `That code is not right. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'That was the last try. Ask the student to show a new code.');
+    }
+    return { info: "You're checked in. Have a good class!" };
+  });
+}
+
+async function classButton(fd: FormData, call: (id: string) => ReturnType<typeof sql>) {
+  const raw = text(fd, 'sessionId');
+  return finish(null, safeBack(fd, '/classes'), async () => {
+    const user = await requireUser();
+    const id = uuid.parse(raw);
+    await withUser(user.id, (tx) => tx.execute(call(id)));
+  });
+}
+export async function completeClass(fd: FormData) { return classButton(fd, (id) => sql`select app.complete_class(${id}::uuid)`); }
+export async function cancelClass(fd: FormData) { return classButton(fd, (id) => sql`select app.cancel_class(${id}::uuid)`); }
+
+// ── SOS ────────────────────────────────────────────────────────────────────
+export type SosResult = { ok: true; alertId: string } | { ok: false; error: string };
+const sosError = (err: unknown): SosResult => ({
+  ok: false,
+  error: err instanceof AuthError ? 'Please sign in first.' : err instanceof z.ZodError ? (err.issues[0]?.message ?? 'That is not valid.') : friendlyError(err),
+});
+
+export async function startSos(lat: number, lng: number, sessionId: string | null): Promise<SosResult> {
+  try {
+    const user = await requireUser();
+    const p = point.parse({ lat, lng });
+    const session = sessionId ? uuid.parse(sessionId) : null;
+    const row = await withUser(user.id, (tx) => one<{ id: string }>(tx, sql`
+      select app.start_sos(${p.lat}::double precision, ${p.lng}::double precision, ${session}::uuid) as id`));
+    return { ok: true, alertId: row!.id };
+  } catch (err) { return sosError(err); }
+}
+
+export async function pingSos(alertId: string, lat: number, lng: number): Promise<SosResult> {
+  try {
+    const user = await requireUser();
+    const id = uuid.parse(alertId);
+    const p = point.parse({ lat, lng });
+    await withUser(user.id, (tx) => tx.execute(sql`select app.add_sos_ping(${id}::uuid, ${p.lat}::double precision, ${p.lng}::double precision)`));
+    return { ok: true, alertId: id };
+  } catch (err) { return sosError(err); }
+}
+
+/** "I'm safe": the person closes their own alert. */
+export async function stopSos(alertId: string): Promise<SosResult> {
+  try {
+    const user = await requireUser();
+    const id = uuid.parse(alertId);
+    await withUser(user.id, (tx) => tx.execute(sql`select app.resolve_sos(${id}::uuid, ${'Closed by the person'})`));
+    refreshAfterWrite();
+    return { ok: true, alertId: id };
+  } catch (err) { return sosError(err); }
+}
+
+export async function setEmergencyContact(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const name = z.string().trim().min(2, 'Please enter their name.').max(80, 'That name is too long.').parse(text(fd, 'contactName'));
+    const phone = z.string().trim().min(10, 'Enter a phone number like 01712345678.').parse(text(fd, 'contactPhone'));
+    await withUser(user.id, (tx) => tx.execute(sql`select app.set_emergency_contact(${name}, ${phone})`));
+    return { info: 'Emergency contact saved.' };
+  });
+}
+
+/** Admin: the live SOS list (the database re-checks the caller is an admin). */
+export async function fetchSosFeed(): Promise<{ feed: SosAlert[] } | { error: string }> {
+  try {
+    const user = await requireUser();
+    return { feed: await sosFeed(user.id) };
+  } catch (err) {
+    return { error: err instanceof AuthError ? 'Please sign in first.' : friendlyError(err) };
+  }
+}
+
+export async function fetchAlertTrail(alertId: string): Promise<{ trail: Array<{ lat: number; lng: number; at: string }> } | { error: string }> {
+  try {
+    const user = await requireUser();
+    return { trail: await alertTrail(user.id, uuid.parse(alertId)) };
+  } catch (err) {
+    return { error: err instanceof AuthError ? 'Please sign in first.' : friendlyError(err) };
+  }
+}
+
+/** Admin closes an alert after contacting the person. */
+export async function resolveSosByAdmin(fd: FormData) {
+  return finish(null, '/admin', async () => {
+    const admin = await requireUser();
+    const id = uuid.parse(text(fd, 'alertId'));
+    const note = z.string().max(500, 'The note can be at most 500 characters.').parse(text(fd, 'note'));
+    await withUser(admin.id, (tx) => tx.execute(sql`select app.resolve_sos(${id}::uuid, ${note || null})`));
   });
 }

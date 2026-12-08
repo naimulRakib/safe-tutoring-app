@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
+import { onInterrupt, removeStale } from './_cleanup.mjs';
 const PROJECT = process.cwd(); // run from the project root
 const BASE = process.env.E2E_BASE ?? 'http://localhost:3100';
 const require = createRequire(PROJECT + '/package.json');
@@ -7,6 +8,8 @@ const { createClient } = require('@supabase/supabase-js');
 const postgres = require('postgres');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+await removeStale(admin, sql);
+onInterrupt(async () => { for (const id of created) await admin.auth.admin.deleteUser(id).catch(() => {}); await sql.end({ timeout: 2 }); });
 let failed = 0;
 const check = (name, ok, extra = '') => { console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name}${ok ? '' : ' ' + extra}`); if (!ok) failed++; };
 

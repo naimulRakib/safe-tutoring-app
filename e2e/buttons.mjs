@@ -1,6 +1,7 @@
 // The buttons that act on the page you are already on: Not interested, Close request, Withdraw.
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
+import { onInterrupt, removeStale } from './_cleanup.mjs';
 const PROJECT = process.cwd(); // run from the project root
 const BASE = process.env.E2E_BASE ?? 'http://localhost:3100';
 const require = createRequire(PROJECT + '/package.json');
@@ -8,6 +9,8 @@ const { createClient } = require('@supabase/supabase-js');
 const postgres = require('postgres');
 const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+await removeStale(admin, sql);
+onInterrupt(async () => { for (const id of ids) await admin.auth.admin.deleteUser(id).catch(() => {}); await sql.end({ timeout: 2 }); });
 const stamp = Date.now(), PW = 'E2e-test-pass-123', ids = [];
 let passed = 0, failed = 0;
 const step = async (name, fn) => { try { await fn(); passed++; console.log(`  ok    ${name}`); } catch (e) { failed++; console.log(`  FAIL  ${name}\n        ${String(e.message).split('\n')[0]}`); } };

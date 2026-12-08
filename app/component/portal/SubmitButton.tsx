@@ -19,6 +19,7 @@ export default function SubmitButton({
     <button
       type="submit"
       disabled={pending}
+      data-pending={pending ? 'true' : undefined} // AutoRefresh waits while this is set
       className={className}
       onClick={(e) => { if (confirm && !window.confirm(confirm)) e.preventDefault(); }}
     >

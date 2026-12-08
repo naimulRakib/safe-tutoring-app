@@ -2,6 +2,7 @@
 // Creates 2 throwaway auth users, deletes them (and everything they made) at the end.
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright-core';
+import { onInterrupt, removeStale } from './_cleanup.mjs';
 
 const PROJECT = process.cwd(); // run from the project root
 const BASE = process.env.E2E_BASE ?? 'http://localhost:3100';
@@ -13,6 +14,8 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
   auth: { autoRefreshToken: false, persistSession: false },
 });
 const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+await removeStale(admin, sql);
+onInterrupt(async () => { for (const id of created) await admin.auth.admin.deleteUser(id).catch(() => {}); await sql.end({ timeout: 2 }); });
 
 const stamp = Date.now();
 const PASSWORD = 'E2e-test-pass-123';

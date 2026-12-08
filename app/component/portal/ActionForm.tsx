@@ -51,6 +51,7 @@ export default function ActionForm({
       <form
         ref={ref}
         className={className}
+        data-pending={pending ? 'true' : undefined} // AutoRefresh waits while this is set
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
@@ -60,6 +61,11 @@ export default function ActionForm({
         {state.error && (
           <div role="alert" className="mb-6 bg-red-500/10 border border-red-500/30 text-red-300 text-sm rounded-xl px-4 py-3">
             {state.error}
+          </div>
+        )}
+        {state.info && !state.error && (
+          <div role="status" className="mb-6 bg-emerald-500/10 border border-emerald-500/30 text-emerald-200 text-sm rounded-xl px-4 py-3" data-testid="form-info">
+            {state.info}
           </div>
         )}
         {children}

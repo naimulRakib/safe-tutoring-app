@@ -34,7 +34,10 @@ export default async function TutorProfilePage({ params }: { params: Promise<{ i
           {tutor.gender && <span>{GENDER_LABEL[tutor.gender as keyof typeof GENDER_LABEL]}</span>}
           {tutor.experienceYears != null && <span>{tutor.experienceYears} yrs experience</span>}
         </div>
-        <div className="mt-3"><Stars rating={tutor.avgRating} count={tutor.reviewCount} /></div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Stars rating={tutor.avgRating} count={tutor.reviewCount} />
+          {tutor.classesTaught > 0 && <span className="text-xs text-zinc-400">{tutor.classesTaught} class{tutor.classesTaught === 1 ? '' : 'es'} taught on ScholarGrid</span>}
+        </div>
         {tutor.bio && <p className="text-sm text-zinc-300 mt-4 whitespace-pre-wrap">{tutor.bio}</p>}
         <div className="flex flex-wrap gap-1.5 mt-4">{tutor.subjectNames.map((s) => <Pill key={s}>{s}</Pill>)}</div>
         <p className="text-sm text-zinc-400 mt-4">Fee: <span className="text-white font-semibold">{budget(tutor.rateMin, tutor.rateMax)}</span> / month</p>

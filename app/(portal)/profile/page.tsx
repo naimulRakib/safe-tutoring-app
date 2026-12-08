@@ -1,17 +1,23 @@
 import { BadgeCheck } from 'lucide-react';
 import { requirePage } from '@/lib/portal/session';
-import { getMyProfile, listAreas, listSubjects } from '@/lib/portal/queries';
+import { getMyProfile, listAreas, listSubjects, myEmergencyContact, myVerification } from '@/lib/portal/queries';
 import { saveProfile } from '@/lib/portal/actions';
 import { CLASS_LEVELS, CLASS_LEVEL_LABEL, CURRICULUMS, CURRICULUM_LABEL, GENDERS, GENDER_LABEL } from '@/lib/portal/labels';
 import { Card, Field, PageHeader, btnPrimary, inputCls } from '@/app/component/portal/ui';
 import SubmitButton from '@/app/component/portal/SubmitButton';
 import LocationCard from '@/app/component/portal/LocationCard';
+import VerificationCard from '@/app/component/portal/VerificationCard';
+import EmergencyContactCard from '@/app/component/portal/EmergencyContactCard';
 import ActionForm from '@/app/component/portal/ActionForm';
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requirePage();
   const sp = await searchParams;
-  const [me, areas, subjects] = await Promise.all([getMyProfile(user.id), listAreas(), listSubjects()]);
+  const [me, areas, subjects, verification, contact] = await Promise.all([
+    getMyProfile(user.id), listAreas(), listSubjects(),
+    user.role === 'tutor' ? myVerification(user.id) : Promise.resolve(null),
+    myEmergencyContact(user.id),
+  ]);
   if (!me) return null;
 
   const isTutor = me.role === 'tutor';
@@ -23,7 +29,6 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           ? 'Students find you by area and subject. A complete profile gets more requests.'
           : 'Tutors see this only after you accept them. Your phone number stays private until then.'}
       />
-      <div className="mb-6"><LocationCard role={me.role} sharing={me.showOnMap} since={me.locationUpdatedAt} /></div>
 
       <ActionForm action={saveProfile} className="space-y-6">
         <Card className="space-y-4">
@@ -106,6 +111,12 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
 
         <SubmitButton className={btnPrimary}>Save profile</SubmitButton>
       </ActionForm>
+
+      <div className="mt-10 space-y-4">
+        <LocationCard role={me.role} sharing={me.showOnMap} since={me.locationUpdatedAt} />
+        {isTutor && <VerificationCard verified={me.isVerified} latest={verification} />}
+        <EmergencyContactCard contact={contact} />
+      </div>
     </div>
   );
 }

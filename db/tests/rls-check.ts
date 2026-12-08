@@ -22,6 +22,7 @@ const S1 = '00000000-0000-4000-a000-000000000001'; // student
 const S2 = '00000000-0000-4000-a000-000000000002'; // another student
 const T1 = '00000000-0000-4000-a000-000000000011'; // tutor
 const T2 = '00000000-0000-4000-a000-000000000022'; // another tutor
+const A1 = '00000000-0000-4000-a000-000000000033'; // an admin
 const OWNER = 'owner'; // run as the database owner (setup / state checks), no role switch
 
 type Who = string | null; // a user id, null = not logged in, or OWNER
@@ -94,7 +95,9 @@ async function main() {
           (${S1}, 'rls-s1@test.invalid', '{"role":"student","full_name":"  Signup Name  "}'),
           (${S2}, 'rls-s2@test.invalid', '{"full_name":"x"}'),
           (${T1}, 'rls-t1@test.invalid', '{"role":"tutor"}'),
-          (${T2}, 'rls-t2@test.invalid', '{"role":"tutor"}')`;
+          (${T2}, 'rls-t2@test.invalid', '{"role":"tutor"}'),
+          (${A1}, 'rls-a1@test.invalid', '{"role":"student"}')`;
+      await tx`update app.profiles set is_admin = true, full_name = 'Admin One', phone = '01900000001' where id = ${A1}`;
 
       // Read the names the signup trigger stored BEFORE setup edits profiles below.
       const [signupNames] = await tx`select (select full_name from app.profiles where id = ${S1}) as n1,
@@ -386,6 +389,214 @@ async function main() {
       await ok(tx, '...and it is marked withdrawn', OWNER, async () => {
         const [r] = await tx`select status from app.applications where id = ${inv3}`;
         if (r.status !== 'withdrawn') throw new Error(r.status);
+      });
+
+      console.log('\nVerification and admin');
+      let vr = '';
+      await denied(tx, 'a user cannot make themselves an admin', T1, (sp) => sp`update app.profiles set is_admin = true where id = ${T1}`);
+      await ok(tx, 'a tutor submits a verification request', T1, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${T1}, 'student_id', ${T1 + '/id.jpg'})`);
+      await ok(tx, '...and starts out pending', OWNER, async () => {
+        const [r] = await tx`select id, status from app.verification_requests where tutor_id = ${T1}`;
+        if (r.status !== 'pending') throw new Error(r.status);
+        vr = r.id;
+      });
+      await denied(tx, 'a document path inside someone else\'s folder is rejected', T2, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${T2}, 'certificate', ${T1 + '/stolen.jpg'})`);
+      await denied(tx, 'only one request can wait at a time', T1, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${T1}, 'certificate', ${T1 + '/second.jpg'})`);
+      await denied(tx, 'a student cannot submit one', S1, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${S1}, 'student_id', ${S1 + '/id.jpg'})`);
+      await denied(tx, 'a tutor cannot submit a request that is already approved', T2, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path, status) values (${T2}, 'student_id', ${T2 + '/id.jpg'}, 'approved')`);
+      await denied(tx, 'a tutor cannot approve their own request', T1, (sp) => sp`update app.verification_requests set status = 'approved' where id = ${vr}`);
+      await rows(tx, 'the tutor sees their own request', T1, `select 1 from app.verification_requests where id = '${vr}'`, 1);
+      await rows(tx, "another tutor cannot see it", T2, `select 1 from app.verification_requests where id = '${vr}'`, 0);
+      await denied(tx, 'a non-admin cannot review', T1, (sp) => sp`select app.review_verification(${vr}, true, null)`);
+      await denied(tx, 'a non-admin cannot see the queue', T2, (sp) => sp`select * from app.admin_verification_queue()`);
+      await rows(tx, 'an admin sees the request in the queue', A1, `select 1 from app.admin_verification_queue() where request_id = '${vr}'`, 1);
+      await ok(tx, 'the admin approves it', A1, (sp) => sp`select app.review_verification(${vr}, true, null)`);
+      await ok(tx, '...and the tutor is now verified', OWNER, async () => {
+        const [r] = await tx`select td.is_verified, v.status from app.tutor_details td join app.verification_requests v on v.tutor_id = td.profile_id where td.profile_id = ${T1}`;
+        if (!r.is_verified || r.status !== 'approved') throw new Error(JSON.stringify(r));
+      });
+      await denied(tx, 'a reviewed request cannot be reviewed twice', A1, (sp) => sp`select app.review_verification(${vr}, false, 'changed my mind')`);
+      await ok(tx, 'a rejection keeps the badge off and tells the tutor why', OWNER, async () => {
+        await tx`insert into app.verification_requests (tutor_id, kind, document_path) values (${T2}, 'certificate', ${T2 + '/cert.pdf'})`;
+        const [q] = await tx`select id from app.verification_requests where tutor_id = ${T2}`;
+        await tx.unsafe('set local role authenticated');
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: A1, role: 'authenticated' })}, true)`;
+        await tx`select app.review_verification(${q.id}, false, 'The photo is too blurry to read.')`;
+        await tx.unsafe('reset role');
+        const [r] = await tx`select td.is_verified, v.status, v.note from app.tutor_details td join app.verification_requests v on v.tutor_id = td.profile_id where td.profile_id = ${T2}`;
+        if (r.is_verified || r.status !== 'rejected' || !/blurry/.test(r.note)) throw new Error(JSON.stringify(r));
+      });
+      await rows(tx, 'the rejected tutor can read the reason', T2, `select 1 from app.verification_requests where tutor_id = '${T2}' and note like '%blurry%'`, 1);
+      await ok(tx, 'and can submit a fresh request', T2, (sp) => sp`
+        insert into app.verification_requests (tutor_id, kind, document_path) values (${T2}, 'student_id', ${T2 + '/new.jpg'})`);
+
+      console.log('\nVerification documents are private');
+      await ok(tx, 'a tutor can upload into their own folder', T1, (sp) => sp`
+        insert into storage.objects (bucket_id, name) values ('verification', ${T1 + '/doc1.pdf'})`);
+      await denied(tx, "a tutor cannot upload into someone else's folder", T1, (sp) => sp`
+        insert into storage.objects (bucket_id, name) values ('verification', ${T2 + '/doc1.pdf'})`);
+      await rows(tx, 'the owner can see their own file', T1, `select 1 from storage.objects where bucket_id = 'verification' and name = '${T1}/doc1.pdf'`, 1);
+      await rows(tx, "another user cannot see it", T2, `select 1 from storage.objects where bucket_id = 'verification' and name = '${T1}/doc1.pdf'`, 0);
+      await rows(tx, "a student cannot see it", S1, `select 1 from storage.objects where bucket_id = 'verification' and name = '${T1}/doc1.pdf'`, 0);
+      await rows(tx, 'a signed-out visitor cannot see it', null, `select 1 from storage.objects where bucket_id = 'verification'`, 0);
+      await rows(tx, 'an admin can see it', A1, `select 1 from storage.objects where bucket_id = 'verification' and name = '${T1}/doc1.pdf'`, 1);
+      await ok(tx, 'the bucket is private, 4 MB, images and PDF only', OWNER, async () => {
+        const [b] = await tx`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'verification'`;
+        if (b.public !== false || Number(b.file_size_limit) !== 4194304 || b.allowed_mime_types.length !== 4) throw new Error(JSON.stringify(b));
+      });
+
+      console.log('\nClasses and attendance');
+      const inMin = (m: number) => new Date(Date.now() + m * 60000).toISOString();
+      const sched = (sp: Tx, app: string, at: string, mins: number, kind = 'regular') =>
+        sp`select app.schedule_class(${app}::uuid, ${at}::timestamptz, ${mins}::int, ${kind}::app.session_kind) as id`;
+      let c1 = '', c2 = '';
+      await denied(tx, 'cannot schedule a class for a tutor who was not accepted', S1, (sp) => sched(sp, appT2, inMin(60), 60));
+      await denied(tx, 'an outsider cannot schedule a class for someone else', S2, (sp) => sched(sp, appT1, inMin(60), 60));
+      await denied(tx, 'a time in the past is rejected', S1, (sp) => sched(sp, appT1, inMin(-120), 60));
+      await denied(tx, 'a date more than 90 days away is rejected', S1, (sp) => sched(sp, appT1, inMin(60 * 24 * 100), 60));
+      await denied(tx, 'a class shorter than 30 minutes is rejected', S1, (sp) => sched(sp, appT1, inMin(60), 10));
+      await ok(tx, 'the student schedules a class (it starts in 10 minutes)', S1, async (sp) => { c1 = (await sched(sp, appT1, inMin(10), 60))[0].id; });
+      await denied(tx, 'a tutor cannot be booked twice at the same time', T1, (sp) => sched(sp, appT1, inMin(40), 60));
+      await ok(tx, 'but a class right after the first one is fine, and the tutor can schedule too', T1, async (sp) => { c2 = (await sched(sp, appT1, inMin(70), 60))[0].id; });
+      await denied(tx, 'only one demo class per tutor', S1, async (sp) => { await sched(sp, appT1, inMin(300), 60, 'demo'); await sched(sp, appT1, inMin(400), 60, 'demo'); });
+      await rows(tx, 'both people see the classes', T1, `select 1 from app.class_sessions where application_id = '${appT1}' and status = 'scheduled'`, 2);
+      await rows(tx, 'an outsider sees none', S2, `select 1 from app.class_sessions`, 0);
+      await denied(tx, 'a user cannot change a class directly', S1, (sp) => sp`update app.class_sessions set status = 'completed' where id = ${c1}`);
+      await denied(tx, 'nobody can read the code columns', T1, (sp) => sp`select code_hash from app.class_sessions where id = ${c1}`);
+      await denied(tx, 'the tutor cannot check in before the student starts', T1, (sp) => sp`select app.check_in(${c1}, '1234')`);
+      await denied(tx, 'the tutor cannot start the class (only the student sees the code)', T1, (sp) => sp`select app.start_class(${c1})`);
+      await denied(tx, 'a class more than 30 minutes away cannot be started yet', S1, (sp) => sp`select app.start_class(${c2})`);
+
+      let code = '';
+      await ok(tx, 'the student starts the class and gets a 4-digit code', S1, async (sp) => {
+        const [r] = await sp`select app.start_class(${c1}) as code`;
+        code = r.code;
+        if (!/^\d{4}$/.test(code)) throw new Error('not a 4-digit code: ' + code);
+      });
+      await ok(tx, 'only a hash of the code is stored, never the code', OWNER, async () => {
+        const [r] = await tx`select code_hash, status from app.class_sessions where id = ${c1}`;
+        if (!r.code_hash || r.code_hash.length !== 64 || r.code_hash.includes(code) || r.status !== 'in_progress') throw new Error(JSON.stringify(r));
+      });
+      await denied(tx, 'the student cannot check in', S1, (sp) => sp`select app.check_in(${c1}, ${code})`);
+      const wrong = code === '1111' ? '2222' : '1111';
+      await ok(tx, 'a wrong code is refused and counted', T1, async (sp) => {
+        const [r] = await sp`select app.check_in(${c1}, ${wrong}) as r`;
+        if (r.r.ok !== false || r.r.attempts_left !== 4) throw new Error(JSON.stringify(r.r));
+      });
+      await ok(tx, 'the wrong guesses are remembered (they are not rolled back)', OWNER, async () => {
+        const [r] = await tx`select code_attempts from app.class_sessions where id = ${c1}`;
+        if (r.code_attempts !== 1) throw new Error(String(r.code_attempts));
+      });
+      await ok(tx, 'four more wrong guesses use up the five attempts', T1, async (sp) => {
+        for (let i = 0; i < 4; i++) await sp`select app.check_in(${c1}, ${wrong})`;
+      });
+      await denied(tx, 'after five wrong guesses even the RIGHT code is refused', T1, (sp) => sp`select app.check_in(${c1}, ${code})`);
+      let code2 = '';
+      await ok(tx, 'the student shows a new code, which resets the attempts', S1, async (sp) => { code2 = (await sp`select app.start_class(${c1}) as code`)[0].code; });
+      await ok(tx, 'the tutor enters the new code and is checked in', T1, async (sp) => {
+        const [r] = await sp`select app.check_in(${c1}, ${code2}) as r`;
+        if (r.r.ok !== true) throw new Error(JSON.stringify(r.r));
+      });
+      await ok(tx, '...recorded with the time', OWNER, async () => {
+        const [r] = await tx`select checked_in_at from app.class_sessions where id = ${c1}`;
+        if (!r.checked_in_at) throw new Error('no check-in time');
+      });
+      await denied(tx, 'once checked in, the class cannot be started again', S1, (sp) => sp`select app.start_class(${c1})`);
+      await denied(tx, 'the tutor cannot finish the class right away', T1, (sp) => sp`select app.complete_class(${c1})`);
+      await denied(tx, 'an outsider cannot finish it', S2, (sp) => sp`select app.complete_class(${c1})`);
+      await denied(tx, 'a checked-in class cannot be cancelled', S1, (sp) => sp`select app.cancel_class(${c1})`);
+      await ok(tx, 'the student confirms the class is finished', S1, (sp) => sp`select app.complete_class(${c1})`);
+      await ok(tx, 'the tutor now shows 1 class taught, to everyone', null, async (sp) => {
+        const [r] = await sp`select classes_taught from app.public_tutors where tutor_id = ${T1}`;
+        if (r.classes_taught !== 1) throw new Error(String(r.classes_taught));
+      });
+      await ok(tx, 'a class can be cancelled, which frees the time slot again', T1, async (sp) => {
+        await sp`select app.cancel_class(${c2})`;
+        await sched(sp, appT1, inMin(70), 60);
+      });
+      await denied(tx, 'a finished class cannot be cancelled', S1, (sp) => sp`select app.cancel_class(${c1})`);
+      await ok(tx, 'if the student never confirms, the tutor can after two hours', OWNER, async () => {
+        const [o] = await tx`insert into app.class_sessions (application_id, tutor_id, scheduled_at, ends_at, duration_minutes, status, code_hash, started_at, checked_in_at, created_by)
+          values (${appT1}, ${T1}, now() - interval '5 hours', now() - interval '4 hours', 60, 'in_progress', 'x', now() - interval '5 hours', now() - interval '5 hours', ${S1}) returning id`;
+        await tx.unsafe('set local role authenticated');
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: T1, role: 'authenticated' })}, true)`;
+        await tx`select app.complete_class(${o.id})`;
+        await tx.unsafe('reset role');
+        const [r] = await tx`select status from app.class_sessions where id = ${o.id}`;
+        if (r.status !== 'completed') throw new Error(r.status);
+      });
+
+      console.log('\nSOS');
+      let al = '', al2 = '';
+      await denied(tx, 'a location outside Bangladesh cannot start an alert', S1, (sp) => sp`select app.start_sos(51.5, -0.12)`);
+      await denied(tx, 'a signed-out visitor cannot start an alert', null, (sp) => sp`select app.start_sos(23.81, 90.37)`);
+      await ok(tx, 'a student presses SOS (attached to their own class)', S1, async (sp) => { al = (await sp`select app.start_sos(23.8100, 90.3720, ${c1}::uuid) as id`)[0].id; });
+      await ok(tx, 'pressing it again does not create a second alert', S1, async (sp) => {
+        const [r] = await sp`select app.start_sos(23.8101, 90.3721) as id`;
+        if (r.id !== al) throw new Error('a second alert was created');
+      });
+      await ok(tx, "someone else's class is never attached to an alert", S2, async (sp) => {
+        al2 = (await sp`select app.start_sos(23.80, 90.40, ${c1}::uuid) as id`)[0].id;
+      });
+      await ok(tx, '...so it has no class, while the first one has its class', OWNER, async () => {
+        const r = await tx`select id, session_id from app.safety_alerts where id in (${al}, ${al2})`;
+        const a = r.find((x) => x.id === al), b = r.find((x) => x.id === al2);
+        if (!a || !b || a.session_id !== c1 || b.session_id !== null) throw new Error(JSON.stringify(r));
+      });
+      await denied(tx, 'a user cannot write alerts directly', S1, (sp) => sp`insert into app.safety_alerts (user_id) values (${S1})`);
+      await denied(tx, 'nobody can read positions directly', S1, (sp) => sp`select * from app.safety_pings`);
+      await rows(tx, 'a person sees their own alert', S1, `select 1 from app.safety_alerts where id = '${al}'`, 1);
+      await rows(tx, "another user cannot see it", T1, `select 1 from app.safety_alerts where id = '${al}'`, 0);
+      await ok(tx, 'a new position is recorded, but not faster than every 4 seconds', S1, async (sp) => { await sp`select app.add_sos_ping(${al}::uuid, 23.8105, 90.3725)`; });
+      await ok(tx, '...a second one straight away is ignored', OWNER, async () => {
+        const [a] = await tx`select count(*)::int n from app.safety_pings where alert_id = ${al}`;
+        await tx.unsafe('set local role authenticated');
+        await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: S1, role: 'authenticated' })}, true)`;
+        await tx`select app.add_sos_ping(${al}::uuid, 23.8106, 90.3726)`;
+        await tx.unsafe('reset role');
+        const [b] = await tx`select count(*)::int n from app.safety_pings where alert_id = ${al}`;
+        if (b.n !== a.n) throw new Error(`pings went from ${a.n} to ${b.n}`);
+      });
+      await denied(tx, "a user cannot add positions to someone else's alert", T1, (sp) => sp`select app.add_sos_ping(${al}::uuid, 23.81, 90.37)`);
+
+      console.log('\nEmergency contact is private');
+      await denied(tx, 'a bad phone number is refused', S1, (sp) => sp`select app.set_emergency_contact('Mother', '12')`);
+      await ok(tx, 'a person saves an emergency contact', S1, (sp) => sp`select app.set_emergency_contact('Rahima Begum', '01711 223344')`);
+      await denied(tx, 'they cannot read it back from the table', S1, (sp) => sp`select emergency_phone from app.profiles where id = ${S1}`);
+      await denied(tx, 'the tutor they are connected to cannot read it', T1, (sp) => sp`select emergency_phone from app.profiles where id = ${S1}`);
+      await ok(tx, 'only the function returns it, and only their own', S1, async (sp) => {
+        const [r] = await sp`select contact_name, contact_phone from app.my_emergency_contact()`;
+        if (r.contact_name !== 'Rahima Begum' || r.contact_phone !== '01711223344') throw new Error(JSON.stringify(r));
+      });
+      await rows(tx, 'someone with no contact set gets nothing, not someone else\'s', T2, `select 1 from app.my_emergency_contact() where contact_phone is not null`, 0);
+
+      console.log('\nWhat admins see');
+      await denied(tx, 'a non-admin cannot see the SOS feed', T1, (sp) => sp`select * from app.admin_sos_feed()`);
+      await denied(tx, 'a non-admin cannot see the position trail', S1, (sp) => sp`select * from app.admin_alert_trail(${al}::uuid)`);
+      await ok(tx, 'the admin sees the alert with the name, phone, emergency contact and last position', A1, async (sp) => {
+        const [r] = await sp`select user_name, user_phone, emergency_name, emergency_phone, last_lat, last_lng, ping_count, status from app.admin_sos_feed() where alert_id = ${al}`;
+        if (!r || r.status !== 'active' || r.emergency_phone !== '01711223344' || !r.user_phone || r.ping_count < 2 || Math.abs(r.last_lat - 23.81) > 0.01)
+          throw new Error(JSON.stringify(r));
+      });
+      await rows(tx, 'the admin can see the trail of positions', A1, `select 1 from app.admin_alert_trail('${al}'::uuid)`, 2);
+      await rows(tx, 'a person sees that their alert is active', S1, `select 1 from app.my_active_sos()`, 1);
+      await denied(tx, "a user cannot close someone else's alert", T1, (sp) => sp`select app.resolve_sos(${al}::uuid)`);
+      await ok(tx, 'the person closes their own alert ("I am safe")', S1, (sp) => sp`select app.resolve_sos(${al}::uuid, 'False alarm')`);
+      await denied(tx, 'a closed alert cannot be closed twice', S1, (sp) => sp`select app.resolve_sos(${al}::uuid)`);
+      await rows(tx, '...and is no longer active', S1, `select 1 from app.my_active_sos()`, 0);
+      await ok(tx, 'an admin can close another person\'s alert after contacting them', A1, (sp) => sp`select app.resolve_sos(${al2}::uuid, 'Called her, she is fine')`);
+      await ok(tx, 'a closed alert stays visible to admins for 24 hours, marked resolved', A1, async (sp) => {
+        const [r] = await sp`select status, note from app.admin_sos_feed() where alert_id = ${al}`;
+        if (r.status !== 'resolved') throw new Error(JSON.stringify(r));
+      });
+      await ok(tx, 'after closing, the person can raise a new alert if needed', S1, async (sp) => {
+        const [r] = await sp`select app.start_sos(23.81, 90.37) as id`;
+        if (r.id === al) throw new Error('reused the closed alert');
       });
 
       throw ROLLBACK;

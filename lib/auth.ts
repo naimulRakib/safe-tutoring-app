@@ -24,7 +24,7 @@ export class AuthError extends Error {
   }
 }
 
-export type AuthedUser = { id: string; role: Role; email: string | null };
+export type AuthedUser = { id: string; role: Role; email: string | null; isAdmin: boolean };
 
 /**
  * The signed-in auth user, or null.
@@ -67,12 +67,12 @@ const resolveUser = cache(async (): Promise<AuthedUser | null> => {
   if (!user) return null;
 
   const [existing] = await db
-    .select({ role: profiles.role })
+    .select({ role: profiles.role, isAdmin: profiles.isAdmin })
     .from(profiles)
     .where(eq(profiles.id, user.id))
     .limit(1);
   const role = existing?.role ?? (await ensureProfile(user));
-  return { id: user.id, role, email: user.email ?? null };
+  return { id: user.id, role, email: user.email ?? null, isAdmin: existing?.isAdmin ?? false };
 });
 
 export async function requireUser(opts?: { role?: Role }): Promise<AuthedUser> {
@@ -81,6 +81,13 @@ export async function requireUser(opts?: { role?: Role }): Promise<AuthedUser> {
   if (opts?.role && user.role !== opts.role) {
     throw new AuthError(`This page is only for ${opts.role}s.`, 403);
   }
+  return user;
+}
+
+/** Only admins (set by the owner with `npm run admin:grant`); anyone else gets a 403. */
+export async function requireAdmin(): Promise<AuthedUser> {
+  const user = await requireUser();
+  if (!user.isAdmin) throw new AuthError('This page is only for admins.', 403);
   return user;
 }
 
