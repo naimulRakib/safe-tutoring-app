@@ -664,6 +664,52 @@ async function main() {
         if (r.id === al) throw new Error('reused the closed alert');
       });
 
+      console.log('\nMonthly fee record');
+      let g4 = '', pay = '';
+      await ok(tx, 'setup: the student proposes again and the tutor accepts (a new active agreement)', OWNER, async () => {
+        await actAs(tx, S1); g4 = (await propose(tx, appT1, 5500, [2]))[0].id;
+        await actAs(tx, T1); await tx`select app.respond_agreement(${g4}, true)`;
+        await tx.unsafe('reset role'); await tx`select set_config('request.jwt.claims', '', true)`;
+      });
+      const thisMonth = `date_trunc('month', now() at time zone 'Asia/Dhaka')::date`;
+      const fee = (sp: Tx, g: string, month: string, amount = 5500, method = 'bkash') =>
+        sp.unsafe(`select app.record_fee_payment('${g}'::uuid, ${month}, ${amount}, '${method}'::app.payment_method, null) as id`);
+      await denied(tx, 'an outsider cannot record a fee', S2, (sp) => fee(sp, g4, thisMonth));
+      await denied(tx, 'a month before the agreement started is refused', S1, (sp) => fee(sp, g4, `(${thisMonth} - interval '1 month')::date`));
+      await denied(tx, 'two months ahead is refused', S1, (sp) => fee(sp, g4, `(${thisMonth} + interval '2 months')::date`));
+      await ok(tx, 'the student marks this month paid (Tk 5,500 by bKash)', S1, async (sp) => { pay = (await fee(sp, g4, thisMonth))[0].id; });
+      await ok(tx, '...it waits for the tutor, who is notified', OWNER, async () => {
+        const [f] = await tx`select status from app.fee_payments where id = ${pay}`;
+        const [n] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and kind = 'fee' and title like '%marked a fee as paid'`;
+        if (f.status !== 'paid' || n.n !== 1) throw new Error(JSON.stringify({ status: f.status, notices: n.n }));
+      });
+      await denied(tx, 'the student cannot mark the same month again while it waits', S1, (sp) => fee(sp, g4, thisMonth));
+      await denied(tx, 'the student cannot confirm their own payment', S1, (sp) => sp`select app.confirm_fee_payment(${pay}, true)`);
+      await rows(tx, 'an outsider cannot see the fee record', S2, `select 1 from app.fee_payments`, 0);
+      await rows(tx, 'the student and tutor can', T1, `select 1 from app.fee_payments where id = '${pay}'`, 1);
+      await denied(tx, 'nobody can change a payment directly', T1, (sp) => sp`update app.fee_payments set status = 'confirmed' where id = ${pay}`);
+      await ok(tx, 'the tutor answers "not received"', T1, (sp) => sp`select app.confirm_fee_payment(${pay}, false)`);
+      await ok(tx, '...the student is told, and can mark it again', S1, async (sp) => {
+        const [n] = await sp`select count(*)::int n from app.notifications where title like '%not received'`;
+        if (n.n !== 1) throw new Error('notice ' + n.n);
+        await fee(sp, g4, thisMonth, 5500, 'cash');
+      });
+      await ok(tx, 'the tutor confirms it: the month is settled', T1, async (sp) => {
+        await sp`select app.confirm_fee_payment(${pay}, true)`;
+        const [f] = await sp`select status, method from app.fee_payments where id = ${pay}`;
+        if (f.status !== 'confirmed' || f.method !== 'cash') throw new Error(JSON.stringify(f));
+      });
+      await denied(tx, 'a settled month cannot be changed, not even by the tutor', T1, (sp) => fee(sp, g4, thisMonth, 1));
+      await denied(tx, 'a settled payment cannot be answered again', T1, (sp) => sp`select app.confirm_fee_payment(${pay}, false)`);
+      await ok(tx, 'the tutor can record next month as received directly (paid in advance)', T1, async (sp) => {
+        const [r] = await fee(sp, g4, `(${thisMonth} + interval '1 month')::date`, 5500, 'cash');
+        const [f] = await sp`select status from app.fee_payments where id = ${r.id}`;
+        if (f.status !== 'confirmed') throw new Error(f.status);
+      });
+      await ok(tx, 'an ended agreement can still settle the months it covered', S1, (sp) => fee(sp, g2, thisMonth, 4500));
+      await denied(tx, '...but not the months after it ended', S1, (sp) => fee(sp, g2, `(${thisMonth} + interval '1 month')::date`));
+      await denied(tx, 'a payment that does not exist cannot be confirmed', T1, (sp) => sp`select app.confirm_fee_payment(gen_random_uuid(), true)`);
+
       console.log('\nNotifications (written by the database, read only by their owner)');
       const titles = async (uid: string, kind: string) =>
         (await tx`select title from app.notifications where user_id = ${uid} and kind = ${kind} order by id`).map((r) => r.title as string);
