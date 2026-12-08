@@ -10,6 +10,7 @@ import ActionForm from '@/app/component/portal/ActionForm';
 import AutoRefresh from '@/app/component/portal/AutoRefresh';
 import ClassesPanel from '@/app/component/portal/ClassesPanel';
 import AgreementCard from '@/app/component/portal/AgreementCard';
+import SafetyActions from '@/app/component/portal/SafetyActions';
 import { serverNow } from '@/lib/portal/time';
 
 const time = (iso: string) =>
@@ -111,7 +112,11 @@ export default async function ChatPage({
           </div>
         </ActionForm>
       ) : (
-        <p className="text-center text-sm text-zinc-500">This conversation is closed.</p>
+        <p className="text-center text-sm text-zinc-500" data-testid="chat-closed">
+          {chat.blockedByMe ? `You blocked ${chat.otherName}. Unblock them below to talk again.`
+            : (chat.status === 'pending' || chat.status === 'accepted') ? 'You cannot message this person.'
+            : 'This conversation is closed.'}
+        </p>
       )}
 
       {accepted && (
@@ -155,6 +160,7 @@ export default async function ChatPage({
           </Card>
         </ActionForm>
       )}
+      <SafetyActions userId={chat.otherId} name={chat.otherName} applicationId={chat.applicationId} blockedByMe={chat.blockedByMe} back={`/chat/${chat.applicationId}`} />
     </div>
   );
 }

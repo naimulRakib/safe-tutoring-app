@@ -767,6 +767,127 @@ async function main() {
         if (tutorUnreadBefore === 0 || after !== tutorUnreadBefore) throw new Error(JSON.stringify({ tutorUnreadBefore, after }));
       });
 
+      console.log('\nBlocking');
+      const newPost = async (student: string) => (await tx`insert into app.tuition_posts (student_id, title, area_id, class_level, days_per_week)
+        values (${student}, 'Trust test', ${mirpur.id}, 'ssc', 2) returning id`)[0].id as string;
+      const pS2a = await newPost(S2), pS2b = await newPost(S2), pS2c = await newPost(S2);
+      const apply = (sp: Tx, post: string, tutor: string) => sp`insert into app.applications (post_id, tutor_id, message) values (${post}, ${tutor}, 'hi')`;
+      await denied(tx, 'you cannot block yourself', S2, (sp) => sp`select app.block_user(${S2})`);
+      await ok(tx, 'a student blocks a tutor', S2, (sp) => sp`select app.block_user(${T2})`);
+      await rows(tx, 'the student sees their block', S2, `select 1 from app.blocks`, 1);
+      await rows(tx, 'the blocked tutor cannot see who blocked them', T2, `select 1 from app.blocks`, 0);
+      await denied(tx, 'the blocked tutor cannot apply to their requests', T2, (sp) => apply(sp, pS2a, T2));
+      await denied(tx, 'the student cannot invite a tutor they blocked', S2, (sp) => sp`select app.invite_tutor(${pS2a}, ${T2}, 'hi')`);
+      await ok(tx, 'after unblocking, the tutor can apply again', S2, async (sp) => {
+        await sp`select app.unblock_user(${T2})`;
+        await actAs(sp, T2); await apply(sp, pS2a, T2);
+      });
+      await ok(tx, 'blocking inside a conversation closes the chat', S1, (sp) => sp`select app.block_user(${T1})`);
+      await denied(tx, '...the tutor can no longer send messages there', T1, (sp) => sp`
+        insert into app.messages (application_id, sender_id, body) values (${appT1}, ${T1}, 'are you there?')`);
+      await denied(tx, '...nor can the student who blocked', S1, (sp) => sp`
+        insert into app.messages (application_id, sender_id, body) values (${appT1}, ${S1}, 'bye')`);
+      await ok(tx, '...and it opens again after unblocking', S1, async (sp) => {
+        await sp`select app.unblock_user(${T1})`;
+        await sp`insert into app.messages (application_id, sender_id, body) values (${appT1}, ${S1}, 'ok again')`;
+      });
+
+      console.log('\nReports');
+      let rep = '';
+      await denied(tx, 'you cannot report yourself', T1, (sp) => sp`select app.report_user(${T1}, 'scam')`);
+      await ok(tx, 'a tutor reports a student', T1, async (sp) => { rep = (await sp`select app.report_user(${S2}, 'harassment', 'Rude messages', null) as id`)[0].id; });
+      await ok(tx, '...and the admins are notified', OWNER, async () => {
+        const [r] = await tx`select count(*)::int n from app.notifications where user_id = ${A1} and kind = 'report' and ref_id = ${rep}`;
+        if (r.n !== 1) throw new Error(String(r.n));
+      });
+      await denied(tx, 'the same person cannot be reported twice while a report is open', T1, (sp) => sp`select app.report_user(${S2}, 'scam')`);
+      await rows(tx, 'the reported person cannot see the report', S2, `select 1 from app.reports`, 0);
+      await rows(tx, 'the reporter sees their own report', T1, `select 1 from app.reports`, 1);
+      await denied(tx, 'a non-admin cannot open the report queue', T1, (sp) => sp`select * from app.admin_reports()`);
+      await ok(tx, 'an admin sees the report with both names', A1, async (sp) => {
+        const [r] = await sp`select reporter_name, reported_name, reason, details from app.admin_reports() where report_id = ${rep}`;
+        if (r?.reporter_name !== 'Test Tutor' || r.reason !== 'harassment' || r.details !== 'Rude messages') throw new Error(JSON.stringify(r));
+      });
+      await denied(tx, 'a non-admin cannot close it', T1, (sp) => sp`select app.resolve_report(${rep}, true)`);
+      await ok(tx, 'an admin closes it', A1, (sp) => sp`select app.resolve_report(${rep}, false, 'Warned the student')`);
+      await denied(tx, 'a closed report cannot be closed again', A1, (sp) => sp`select app.resolve_report(${rep}, true)`);
+
+      console.log('\nSuspending accounts');
+      await denied(tx, 'a non-admin cannot suspend anyone', T1, (sp) => sp`select app.admin_set_suspended(${T2}, true, 'x')`);
+      await denied(tx, 'a suspension needs a reason', A1, (sp) => sp`select app.admin_set_suspended(${T2}, true, '')`);
+      await denied(tx, 'an admin cannot suspend themselves', A1, (sp) => sp`select app.admin_set_suspended(${A1}, true, 'x')`);
+      await ok(tx, 'an admin suspends a tutor', A1, (sp) => sp`select app.admin_set_suspended(${T2}, true, 'Fake certificates')`);
+      await rows(tx, '...who disappears from the public tutor list', null, `select 1 from app.public_tutors where tutor_id = '${T2}'`, 0);
+      await denied(tx, '...cannot apply to anything', T2, (sp) => apply(sp, pS2b, T2));
+      await denied(tx, '...and cannot be invited', S2, (sp) => sp`select app.invite_tutor(${pS2b}, ${T2}, 'hi')`);
+      await ok(tx, 'the admin sees the suspended list', A1, async (sp) => {
+        const r = await sp`select reason from app.admin_suspended_users() where user_id = ${T2}`;
+        if (r[0]?.reason !== 'Fake certificates') throw new Error(JSON.stringify(r));
+      });
+      await ok(tx, 'lifting the suspension brings the tutor back', A1, async (sp) => {
+        await sp`select app.admin_set_suspended(${T2}, false)`;
+        const r = await sp`select 1 from app.public_tutors where tutor_id = ${T2}`;
+        if (r.length !== 1) throw new Error('not back');
+      });
+      await ok(tx, "a suspended student's open requests close and leave the public list", A1, async (sp) => {
+        await sp`select app.admin_set_suspended(${S2}, true, 'Spam')`;
+        const r = await sp`select 1 from app.open_posts where post_id = ${pS2c}`;
+        if (r.length) throw new Error('still listed');
+        await sp`select app.admin_set_suspended(${S2}, false)`;
+      });
+
+      console.log('\nHiding a review');
+      const [rv] = await tx`select r.id from app.reviews r where r.application_id = ${appT1}`;
+      await denied(tx, 'the tutor cannot hide a review about them', T1, (sp) => sp`select app.admin_set_review_hidden(${rv.id}, true)`);
+      await ok(tx, 'an admin hides it: gone from the public reviews and the rating', A1, async (sp) => {
+        await sp`select app.admin_set_review_hidden(${rv.id}, true)`;
+        const [t] = await sp`select review_count, avg_rating from app.public_tutors where tutor_id = ${T1}`;
+        const r = await sp`select 1 from app.public_reviews where tutor_id = ${T1}`;
+        if (t.review_count !== 0 || t.avg_rating !== null || r.length) throw new Error(JSON.stringify(t));
+      });
+      await ok(tx, 'and can show it again', A1, async (sp) => {
+        await sp`select app.admin_set_review_hidden(${rv.id}, false)`;
+        const [t] = await sp`select review_count from app.public_tutors where tutor_id = ${T1}`;
+        if (t.review_count !== 1) throw new Error(String(t.review_count));
+      });
+
+      console.log('\nSpeed limits');
+      const [{ n: sent }] = await tx`select count(*)::int n from app.messages where sender_id = ${T1} and created_at > now() - interval '10 minutes'`;
+      await ok(tx, `a tutor can send up to 30 messages in 10 minutes (${30 - sent} more now)`, T1, async (sp) => {
+        for (let i = sent; i < 30; i++) await sp`insert into app.messages (application_id, sender_id, body) values (${appT1}, ${T1}, ${'msg ' + i})`;
+      });
+      await denied(tx, '...the next one is refused as too quick', T1, (sp) => sp`
+        insert into app.messages (application_id, sender_id, body) values (${appT1}, ${T1}, 'one more')`);
+
+      console.log('\nAdmin numbers');
+      await denied(tx, 'only admins see the numbers', S1, (sp) => sp`select app.admin_stats()`);
+      await ok(tx, 'an admin sees users, requests, tuitions, classes and reports', A1, async (sp) => {
+        const [{ s }] = await sp`select app.admin_stats() as s`;
+        for (const k of ['students', 'tutors', 'open_requests', 'active_tuitions', 'classes_held', 'open_reports', 'suspended'])
+          if (typeof s[k] !== 'number') throw new Error(JSON.stringify(s));
+        if (s.active_tuitions < 1) throw new Error('active_tuitions ' + s.active_tuitions);
+      });
+
+      console.log('\nDeleting an account');
+      await denied(tx, 'an admin account cannot be deleted this way', A1, (sp) => sp`select app.delete_my_account()`);
+      await ok(tx, 'a student deletes their account', S1, (sp) => sp`select app.delete_my_account()`);
+      await ok(tx, '...their personal data is gone, the name becomes "Deleted user"', OWNER, async () => {
+        const [p] = await tx`select full_name, phone, location, emergency_phone, deleted_at from app.profiles where id = ${S1}`;
+        const [m] = await tx`select count(*)::int n from app.messages where sender_id = ${S1} and body <> '(message deleted)'`;
+        if (p.full_name !== 'Deleted user' || p.phone || p.location || p.emergency_phone || !p.deleted_at || m.n) throw new Error(JSON.stringify({ ...p, m: m.n }));
+      });
+      await ok(tx, '...the active agreement ended (the tutor was told) and future classes were cancelled', OWNER, async () => {
+        const [g] = await tx`select status, end_reason from app.agreements where id = ${g4}`;
+        const [c] = await tx`select count(*)::int n from app.class_sessions where agreement_id = ${g4} and status = 'scheduled'`;
+        const [n] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and body = '“Account deleted”'`;
+        if (g.status !== 'ended' || g.end_reason !== 'Account deleted' || c.n || n.n !== 1) throw new Error(JSON.stringify({ ...g, scheduled: c.n, notices: n.n }));
+      });
+      await ok(tx, '...the shared history stays for the tutor (classes and fee record)', T1, async (sp) => {
+        const [f] = await sp`select count(*)::int n from app.fee_payments where agreement_id = ${g4}`;
+        if (f.n < 1) throw new Error('fee record gone');
+      });
+      await denied(tx, 'a deleted account cannot be reported or messaged', T1, (sp) => sp`select app.report_user(${S1}, 'scam')`);
+
       throw ROLLBACK;
     });
   } catch (err) {

@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { BadgeCheck, ExternalLink } from 'lucide-react';
 import { requireAdminPage } from '@/lib/portal/session';
-import { sosFeed, verificationQueue, type QueueItem } from '@/lib/portal/queries';
+import { adminModeration, sosFeed, verificationQueue, type QueueItem } from '@/lib/portal/queries';
+import { RecentReviews, ReportsQueue, StatsGrid, SuspendedList } from '@/app/component/portal/AdminModeration';
 import SosPanel from '@/app/component/portal/SosPanel';
 import { reviewVerification } from '@/lib/portal/actions';
 import { createClient } from '@/app/utils/supabase/server';
@@ -11,7 +12,7 @@ import { Card, EmptyState, Notice, PageHeader, btnDanger, btnPrimary, inputCls, 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const admin = await requireAdminPage();
   const sp = await searchParams;
-  const [queue, sos] = await Promise.all([verificationQueue(admin.id), sosFeed(admin.id)]);
+  const [queue, sos, mod] = await Promise.all([verificationQueue(admin.id), sosFeed(admin.id), adminModeration(admin.id)]);
 
   // A short-lived link to each document, made with the ADMIN's own session (storage rules allow admins to read).
   const supabase = await createClient();
@@ -23,10 +24,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Admin" subtitle="Watch SOS alerts, and check tutors' documents to give the verified badge." />
+      <PageHeader title="Admin" subtitle="SOS alerts, reports, verification and reviews." />
       <Notice error={sp.error} />
 
+      <div className="mb-10"><StatsGrid stats={mod.stats} /></div>
       <div className="mb-10"><SosPanel initial={sos} /></div>
+      <div className="mb-10"><ReportsQueue reports={mod.reports} /></div>
 
       <h2 className="text-lg font-bold mb-3 flex items-center gap-2"><BadgeCheck size={18} className="text-emerald-400" /> Verification requests ({queue.length})</h2>
       {queue.length === 0 ? (
@@ -62,6 +65,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ))}
         </div>
       )}
+
+      <div className="mt-10 space-y-10">
+        <SuspendedList users={mod.suspended} />
+        <RecentReviews reviews={mod.reviews} />
+      </div>
     </>
   );
 }

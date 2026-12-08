@@ -212,7 +212,7 @@ try {
     await sp.getByRole('link', { name: /message/i }).first().click();
     await expectUrl(sp, /\/chat\//);
     await sp.fill('textarea[name=body]', 'Great, when can you start?');
-    await sp.locator('form button[type=submit]').last().click();
+    await sp.locator('form:has(textarea[name=body]) button[type=submit]').click();
     // Must appear right away — NOT after the 6-second auto-refresh.
     const t0 = Date.now();
     await sp.getByText('Great, when can you start?').first().waitFor({ timeout: 5000 });

@@ -204,6 +204,9 @@ function SignUpForm() {
                 </>
               )}
             </button>
+            <p className="text-[11px] text-zinc-500 text-center">
+              By creating an account you agree to our <Link href="/terms" className="underline hover:text-zinc-300">Terms</Link> and <Link href="/privacy" className="underline hover:text-zinc-300">Privacy</Link> policy.
+            </p>
           </form>
 
           <div className="mt-8 text-center border-t border-zinc-800 pt-6">

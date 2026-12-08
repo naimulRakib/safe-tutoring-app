@@ -14,7 +14,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { AuthError, requireUser } from '@/lib/auth';
+import { AuthError, SuspendedError, requireUser } from '@/lib/auth';
+import { supabaseAdmin } from '@/lib/supabase-admin';
 import { createClient } from '@/app/utils/supabase/server';
 import { withUser, one, friendlyError } from './db';
 import { alertTrail, mapPins, sosFeed, unreadCount, type MapPin, type SosAlert } from './queries';
@@ -66,7 +67,7 @@ async function finish(okTo: string | null, errTo: string, work: () => Promise<vo
     const result = await work();
     if (typeof result === 'string') dest = result;
   } catch (err) {
-    if (err instanceof AuthError) redirect('/login');
+    if (err instanceof AuthError) redirect(err instanceof SuspendedError ? '/suspended' : '/login');
     error = err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err);
   }
   if (error) redirect(`${errTo}${errTo.includes('?') ? '&' : '?'}error=${encodeURIComponent(error)}`);
@@ -88,7 +89,7 @@ async function formAction(prev: FormState, okTo: string | null, work: () => Prom
     if (typeof result === 'string') dest = result;
     else if (result) info = result.info;
   } catch (err) {
-    if (err instanceof AuthError) redirect('/login');
+    if (err instanceof AuthError) redirect(err instanceof SuspendedError ? '/suspended' : '/login');
     return { error: err instanceof z.ZodError ? (err.issues[0]?.message ?? 'Please check the form.') : friendlyError(err) };
   }
   refreshAfterWrite();
@@ -564,6 +565,105 @@ export async function answerFeePayment(fd: FormData) {
     const id = uuid.parse(text(fd, 'paymentId'));
     const received = text(fd, 'received') === 'yes';
     await withUser(user.id, (tx) => tx.execute(sql`select app.confirm_fee_payment(${id}::uuid, ${received})`));
+  });
+}
+
+// ── trust & safety ─────────────────────────────────────────────────────────
+export async function blockUser(fd: FormData) {
+  const raw = text(fd, 'userId');
+  return finish(null, safeBack(fd, '/profile'), async () => {
+    const user = await requireUser();
+    await withUser(user.id, (tx) => tx.execute(sql`select app.block_user(${uuid.parse(raw)}::uuid)`));
+  });
+}
+
+export async function unblockUser(fd: FormData) {
+  const raw = text(fd, 'userId');
+  return finish(null, safeBack(fd, '/profile'), async () => {
+    const user = await requireUser();
+    await withUser(user.id, (tx) => tx.execute(sql`select app.unblock_user(${uuid.parse(raw)}::uuid)`));
+  });
+}
+
+const REPORT_REASONS = ['harassment', 'fake_profile', 'scam', 'inappropriate', 'no_show', 'other'] as const;
+
+export async function reportUser(prev: FormState, fd: FormData): Promise<FormState> {
+  return formAction(prev, null, async () => {
+    const user = await requireUser();
+    const who = uuid.parse(text(fd, 'userId'));
+    const reason = z.enum(REPORT_REASONS, { error: 'Please choose a reason.' }).parse(text(fd, 'reason'));
+    const details = z.string().max(1000, 'Please keep the details under 1000 characters.').parse(text(fd, 'details'));
+    const app = text(fd, 'applicationId') ? uuid.parse(text(fd, 'applicationId')) : null;
+    await withUser(user.id, (tx) => tx.execute(sql`
+      select app.report_user(${who}::uuid, ${reason}::app.report_reason, ${details || null}, ${app}::uuid)`));
+    return { info: 'Thank you. An admin will look at your report. You can also block this person.' };
+  });
+}
+
+/**
+ * Delete my account: the database wipes the personal data and ends what is
+ * going on; then the login is retired (email freed, password scrambled, banned)
+ * and uploaded documents are removed. If retiring the login fails, the account
+ * still cannot be used: a deleted profile is never signed in again (lib/auth.ts).
+ */
+export async function deleteMyAccount(prev: FormState, fd: FormData): Promise<FormState> {
+  let userId = '';
+  const result = await formAction(prev, null, async () => {
+    const user = await requireUser({ allowSuspended: true });
+    if (text(fd, 'confirm') !== 'DELETE') throw userError('Type DELETE (in capital letters) to confirm.');
+    await withUser(user.id, (tx) => tx.execute(sql`select app.delete_my_account()`));
+    userId = user.id;
+  });
+  if (!userId) return result;
+
+  try {
+    const admin = supabaseAdmin();
+    const { data: files } = await admin.storage.from('verification').list(userId, { limit: 100 });
+    if (files?.length) await admin.storage.from('verification').remove(files.map((f) => `${userId}/${f.name}`));
+    const { error } = await admin.auth.admin.updateUserById(userId, {
+      email: `deleted-${userId}@deleted.invalid`,
+      password: crypto.randomUUID() + crypto.randomUUID(),
+      ban_duration: '876000h',
+      user_metadata: {},
+    });
+    if (error) throw error;
+  } catch (err) {
+    console.error('[delete account] could not retire the login', userId, (err as Error).message);
+  }
+  await (await createClient()).auth.signOut();
+  redirect('/goodbye');
+}
+
+// ── admin: moderation ──────────────────────────────────────────────────────
+export async function resolveReport(fd: FormData) {
+  return finish(null, '/admin', async () => {
+    const admin = await requireUser();
+    const id = uuid.parse(text(fd, 'reportId'));
+    const dismiss = text(fd, 'decision') === 'dismiss';
+    const suspend = text(fd, 'decision') === 'suspend';
+    const note = z.string().max(300, 'Keep the note under 300 characters.').parse(text(fd, 'note'));
+    if (suspend && !note) throw userError('Write the reason for the suspension (the person will see it).');
+    await withUser(admin.id, async (tx) => {
+      if (suspend) await tx.execute(sql`select app.admin_set_suspended(${uuid.parse(text(fd, 'userId'))}::uuid, true, ${note})`);
+      await tx.execute(sql`select app.resolve_report(${id}::uuid, ${dismiss}, ${note || null})`);
+    });
+  });
+}
+
+export async function setSuspended(fd: FormData) {
+  return finish(null, '/admin', async () => {
+    const admin = await requireUser();
+    const who = uuid.parse(text(fd, 'userId'));
+    const suspend = text(fd, 'suspend') === 'yes';
+    await withUser(admin.id, (tx) => tx.execute(sql`select app.admin_set_suspended(${who}::uuid, ${suspend}, ${optText(fd, 'reason')})`));
+  });
+}
+
+export async function setReviewHidden(fd: FormData) {
+  return finish(null, '/admin', async () => {
+    const admin = await requireUser();
+    const id = uuid.parse(text(fd, 'reviewId'));
+    await withUser(admin.id, (tx) => tx.execute(sql`select app.admin_set_review_hidden(${id}::uuid, ${text(fd, 'hidden') === 'yes'})`));
   });
 }
 

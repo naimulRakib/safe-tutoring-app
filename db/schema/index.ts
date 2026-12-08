@@ -65,6 +65,9 @@ export const profiles = app.table('profiles', {
   isAdmin: boolean('is_admin').notNull(), // set only by the owner (npm run admin:grant); users cannot write it
   emergencyName: text('emergency_name'),   // private: only readable through my_emergency_contact() / the admin SOS feed
   emergencyPhone: text('emergency_phone'),
+  suspendedAt: timestamp('suspended_at', { withTimezone: true }),   // set by an admin; the person can do nothing new
+  suspendedReason: text('suspended_reason'),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),       // the person deleted their account (data wiped)
 });
 
 export const studentDetails = app.table('student_details', {
@@ -137,6 +140,33 @@ export const reviews = app.table('reviews', {
   rating: smallint('rating').notNull(),
   comment: text('comment'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  hiddenAt: timestamp('hidden_at', { withTimezone: true }),   // hidden by an admin: not shown, not counted
+  hiddenBy: uuid('hidden_by'),
+});
+
+export const reportReason = app.enum('report_reason', ['harassment', 'fake_profile', 'scam', 'inappropriate', 'no_show', 'other']);
+export const reportStatus = app.enum('report_status', ['open', 'resolved', 'dismissed']);
+
+/** Who blocked whom. No messages, applications, invitations or terms between them. */
+export const blocks = app.table('blocks', {
+  blockerId: uuid('blocker_id').notNull(),
+  blockedId: uuid('blocked_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+}, (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] })]);
+
+/** Reports about a person, for admins. */
+export const reports = app.table('reports', {
+  id: uuid('id').primaryKey(),
+  reporterId: uuid('reporter_id').notNull(),
+  reportedId: uuid('reported_id').notNull(),
+  applicationId: uuid('application_id'),
+  reason: reportReason('reason').notNull(),
+  details: text('details'),
+  status: reportStatus('status').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  resolvedBy: uuid('resolved_by'),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  adminNote: text('admin_note'),
 });
 
 export const verificationRequests = app.table('verification_requests', {

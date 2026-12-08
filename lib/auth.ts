@@ -24,7 +24,12 @@ export class AuthError extends Error {
   }
 }
 
-export type AuthedUser = { id: string; role: Role; email: string | null; isAdmin: boolean };
+/** The account is suspended by an admin: pages send the person to /suspended. */
+export class SuspendedError extends AuthError {
+  constructor() { super('Your account is suspended.', 403); this.name = 'SuspendedError'; }
+}
+
+export type AuthedUser = { id: string; role: Role; email: string | null; isAdmin: boolean; suspendedReason: string | null };
 
 /**
  * The signed-in auth user, or null.
@@ -67,17 +72,22 @@ const resolveUser = cache(async (): Promise<AuthedUser | null> => {
   if (!user) return null;
 
   const [existing] = await db
-    .select({ role: profiles.role, isAdmin: profiles.isAdmin })
+    .select({ role: profiles.role, isAdmin: profiles.isAdmin, suspendedAt: profiles.suspendedAt, suspendedReason: profiles.suspendedReason, deletedAt: profiles.deletedAt })
     .from(profiles)
     .where(eq(profiles.id, user.id))
     .limit(1);
+  if (existing?.deletedAt) return null;   // a deleted account is never signed in again
   const role = existing?.role ?? (await ensureProfile(user));
-  return { id: user.id, role, email: user.email ?? null, isAdmin: existing?.isAdmin ?? false };
+  return {
+    id: user.id, role, email: user.email ?? null, isAdmin: existing?.isAdmin ?? false,
+    suspendedReason: existing?.suspendedAt ? (existing.suspendedReason ?? 'No reason given.') : null,
+  };
 });
 
-export async function requireUser(opts?: { role?: Role }): Promise<AuthedUser> {
+export async function requireUser(opts?: { role?: Role; allowSuspended?: boolean }): Promise<AuthedUser> {
   const user = await resolveUser();
   if (!user) throw new AuthError('Please sign in first.', 401);
+  if (user.suspendedReason !== null && !opts?.allowSuspended) throw new SuspendedError();
   if (opts?.role && user.role !== opts.role) {
     throw new AuthError(`This page is only for ${opts.role}s.`, 403);
   }
