@@ -96,7 +96,7 @@ export default async function ChatPage({
             <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
               <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${mine ? 'bg-emerald-500 text-black rounded-br-md' : 'bg-zinc-800 text-white rounded-bl-md'}`}>
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                <p className={`text-[10px] mt-1 ${mine ? 'text-black/60' : 'text-zinc-500'}`}>{time(m.createdAt)}</p>
+                <p className={`text-[10px] mt-1 ${mine ? 'text-black/75' : 'text-zinc-500'}`}>{time(m.createdAt)}</p>
               </div>
             </div>
           );
@@ -108,7 +108,7 @@ export default async function ChatPage({
           <input type="hidden" name="applicationId" value={chat.applicationId} />
           <div className="flex gap-2 items-end">
             <textarea name="body" required rows={2} maxLength={2000} placeholder="Type a message…" aria-label="Message" className={`${inputCls} resize-none bg-zinc-900`} />
-            <SubmitButton className={btnPrimary}><Send size={16} /></SubmitButton>
+            <SubmitButton className={btnPrimary}><Send size={16} aria-hidden /><span className="sr-only">Send message</span></SubmitButton>
           </div>
         </ActionForm>
       ) : (
