@@ -370,13 +370,35 @@ export async function mySos(userId: string): Promise<{ alertId: string; startedA
     select alert_id as "alertId", started_at as "startedAt" from app.my_active_sos()`));
 }
 
-/** Everything the always-visible SOS button needs, in ONE database round trip (it is on every page). */
-export async function sosStatus(userId: string): Promise<{ alertId: string | null; hasContact: boolean }> {
+export type ShellStatus = { alertId: string | null; hasContact: boolean; unread: number };
+
+/** Everything the page frame needs (SOS button, notification bell), in ONE database round trip (it is on every page). */
+export async function sosStatus(userId: string): Promise<ShellStatus> {
   return withUser(userId, async (tx) => {
-    const r = await one<{ alertId: string | null; hasContact: boolean }>(tx, sql`
+    const r = await one<ShellStatus>(tx, sql`
       select (select alert_id from app.my_active_sos() limit 1) as "alertId",
-             exists (select 1 from app.my_emergency_contact() where contact_phone is not null) as "hasContact"`);
-    return r ?? { alertId: null, hasContact: false };
+             exists (select 1 from app.my_emergency_contact() where contact_phone is not null) as "hasContact",
+             (select count(*)::int from app.notifications where user_id = ${userId} and read_at is null) as unread`);
+    return r ?? { alertId: null, hasContact: false, unread: 0 };
+  });
+}
+
+// ── notifications ──────────────────────────────────────────────────────────
+export type Notice = { id: number; kind: string; title: string; body: string | null; link: string; createdAt: string; isNew: boolean };
+
+export async function unreadCount(userId: string): Promise<number> {
+  return withUser(userId, async (tx) => (await one<{ n: number }>(tx, sql`
+    select count(*)::int as n from app.notifications where user_id = ${userId} and read_at is null`))?.n ?? 0);
+}
+
+/** My latest notifications; opening the list marks them all read (they still show as new this once). */
+export async function openNotifications(userId: string): Promise<Notice[]> {
+  return withUser(userId, async (tx) => {
+    const list = await rows<Notice>(tx, sql`
+      select id, kind, title, body, link, created_at as "createdAt", (read_at is null) as "isNew"
+      from app.notifications where user_id = ${userId} order by created_at desc limit 60`);
+    if (list.some((n) => n.isNew)) await tx.execute(sql`select app.mark_notifications_read()`);
+    return list;
   });
 }
 
@@ -419,6 +441,8 @@ export type Chat = {
 
 export async function getChat(userId: string, applicationId: string): Promise<Chat | null> {
   return withUser(userId, async (tx) => {
+    // Opening the conversation means its notices have been seen.
+    await tx.execute(sql`select app.mark_notifications_read(${'/chat/' + applicationId})`);
     const head = await one<{
       applicationId: string; status: string; postId: string; postTitle: string; studentId: string; tutorId: string;
       initiatedBy: 'tutor' | 'student';

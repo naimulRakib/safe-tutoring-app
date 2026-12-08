@@ -7,7 +7,7 @@
  */
 
 import {
-  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType, date, time,
+  pgSchema, uuid, text, smallint, integer, boolean, timestamp, primaryKey, doublePrecision, customType, date, time, bigint,
 } from 'drizzle-orm/pg-core';
 
 export const app = pgSchema('app');
@@ -205,6 +205,19 @@ export const safetyPings = app.table('safety_pings', {
   alertId: uuid('alert_id').notNull(),
   location: geography('location').notNull(), // not readable directly; admins use admin_alert_trail()
   recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+});
+
+/** Written only by database triggers; users read their own and mark them read. */
+export const notifications = app.table('notifications', {
+  id: bigint('id', { mode: 'number' }).primaryKey(),
+  userId: uuid('user_id').notNull(),
+  kind: text('kind').notNull(),
+  title: text('title').notNull(),
+  body: text('body'),
+  link: text('link').notNull(),          // a page on this site, e.g. /chat/<id>
+  refId: uuid('ref_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }),
 });
 
 export const schemaMigrations = app.table('schema_migrations', {

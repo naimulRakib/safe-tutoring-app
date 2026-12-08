@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { AuthError, requireUser } from '@/lib/auth';
 import { createClient } from '@/app/utils/supabase/server';
 import { withUser, one, friendlyError } from './db';
-import { alertTrail, mapPins, sosFeed, type MapPin, type SosAlert } from './queries';
+import { alertTrail, mapPins, sosFeed, unreadCount, type MapPin, type SosAlert } from './queries';
 import { CLASS_LEVELS, CURRICULUMS, GENDERS } from './labels';
 import type { FormState } from './form-state';
 
@@ -589,6 +589,16 @@ export async function setEmergencyContact(prev: FormState, fd: FormData): Promis
 }
 
 /** Admin: the live SOS list (the database re-checks the caller is an admin). */
+/** For the bell's quiet background check (every 30 s while the tab is visible). */
+export async function fetchUnreadCount(): Promise<number> {
+  try {
+    const user = await requireUser();
+    return await unreadCount(user.id);
+  } catch {
+    return -1;   // unknown: the bell keeps what it shows
+  }
+}
+
 export async function fetchSosFeed(): Promise<{ feed: SosAlert[] } | { error: string }> {
   try {
     const user = await requireUser();

@@ -21,7 +21,7 @@ const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 if (!SUPABASE_URL) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set.');
 if (!SUPABASE_ANON) throw new Error('NEXT_PUBLIC_SUPABASE_ANON_KEY is not set.');
 
-const PORTAL_ROUTE = /^\/(home|profile|student|tutor|chat|map|admin|classes)(\/|$)/;
+const PORTAL_ROUTE = /^\/(home|profile|student|tutor|chat|map|admin|classes|notifications)(\/|$)/;
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   let response = NextResponse.next({ request: { headers: request.headers } });

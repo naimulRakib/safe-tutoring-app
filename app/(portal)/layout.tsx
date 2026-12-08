@@ -7,6 +7,7 @@ import { signOut } from '@/lib/portal/actions';
 import { btnGhost, btnPrimary } from '@/app/component/portal/ui';
 import { sosStatus } from '@/lib/portal/queries';
 import SosButton from '@/app/component/portal/SosButton';
+import NotificationBell from '@/app/component/portal/NotificationBell';
 
 const NAV: Record<'student' | 'tutor', Array<{ href: string; label: string }>> = {
   student: [
@@ -35,7 +36,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
     user = null;
   }
 
-  const sos = user ? await sosStatus(user.id).catch(() => ({ alertId: null, hasContact: true })) : null;
+  const sos = user ? await sosStatus(user.id).catch(() => ({ alertId: null, hasContact: true, unread: 0 })) : null;
 
   return (
     <div className="min-h-screen bg-[#050505] text-white">
@@ -55,6 +56,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
                   {item.label}<NavPending />
                 </Link>
               ))}
+              <NotificationBell initial={sos?.unread ?? 0} />
               <form action={signOut}>
                 <button className="px-3 py-2 rounded-lg text-zinc-500 hover:text-red-300 whitespace-nowrap">Sign out</button>
               </form>

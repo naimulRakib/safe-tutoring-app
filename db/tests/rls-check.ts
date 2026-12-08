@@ -709,11 +709,16 @@ async function main() {
         const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
         if (a.n !== 0 || b.n === 0) throw new Error(JSON.stringify({ thisChat: a.n, others: b.n }));
       });
-      await ok(tx, '"mark all read" clears the rest, and only mine', S1, async (sp) => {
+      const unreadOf = async (uid: string) => (await tx`select count(*)::int n from app.notifications where user_id = ${uid} and read_at is null`)[0].n as number;
+      const tutorUnreadBefore = await unreadOf(T1);
+      await ok(tx, '"mark all read" clears the rest of mine', S1, async (sp) => {
         await sp`select app.mark_notifications_read()`;
         const [b] = await sp`select count(*)::int n from app.notifications where read_at is null`;
-        const [t] = await tx`select count(*)::int n from app.notifications where user_id = ${T1} and read_at is null`;
-        if (b.n !== 0 || t.n === 0) throw new Error(JSON.stringify({ mine: b.n, tutors: t.n }));
+        if (b.n !== 0) throw new Error(String(b.n));
+      });
+      await ok(tx, "...and leaves everyone else's unread", OWNER, async () => {
+        const after = await unreadOf(T1);
+        if (tutorUnreadBefore === 0 || after !== tutorUnreadBefore) throw new Error(JSON.stringify({ tutorUnreadBefore, after }));
       });
 
       throw ROLLBACK;
