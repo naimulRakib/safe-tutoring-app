@@ -36,7 +36,7 @@ try {
     const p = await ctx.newPage(); p.setDefaultTimeout(MS);
     p.on('dialog', (d) => d.accept());   // the "Are you sure?" confirmations
     await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW);
-    await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
+    await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
     return p;
   };
   const tp = await login(T), sp = await login(S);

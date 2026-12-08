@@ -58,7 +58,7 @@ try {
   const r = await (await browser.newContext()).newPage(); r.setDefaultTimeout(20000);
   await r.goto(`${BASE}/login`);
   await r.fill('input[type=email]', email); await r.fill('input[type=password]', 'New-pass-67890');
-  await r.getByRole('button', { name: /initialize session/i }).click();
+  await r.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click();
   await r.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 20000 }).catch(() => {});
   check('can log in with the NEW password', !r.url().includes('/login'), r.url());
 

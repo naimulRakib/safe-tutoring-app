@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Accessibility: the stock zinc-500/600 greys are too faint on this dark theme
+   (contrast 2.6-4.3:1). These pass WCAG AA (4.5:1) on every background used,
+   including the grey chat bubbles. Checked by e2e/a11y.mjs. */
+@theme {
+  --color-zinc-500: #90909a;
+  --color-zinc-600: #85858f;
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;

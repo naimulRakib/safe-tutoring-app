@@ -36,7 +36,7 @@ try {
     const ctx = await browser.newContext({ permissions: ['geolocation'], geolocation: geo });
     const p = await ctx.newPage(); p.setDefaultTimeout(MS);
     await p.goto(`${BASE}/login`); await p.fill('input[type=email]', u.email); await p.fill('input[type=password]', PW);
-    await p.getByRole('button', { name: /initialize session/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
+    await p.getByRole('button', { name: /^(log in|লগ ইন|initialize session)$/i }).click(); await p.waitForURL(/\/(student|tutor|profile|home)/);
     return p;
   };
   const tp = await login(T1), sp = await login(S);

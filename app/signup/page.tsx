@@ -5,6 +5,7 @@ import { createClient } from '@/app/utils/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, ShieldCheck, Cpu, Fingerprint, LockKeyhole, Mail, User as UserIcon, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
+import { LanguageToggle, useT } from '@/app/component/LangProvider';
 
 export default function SignUpPage() {
   // useSearchParams needs a Suspense boundary for the production build.
@@ -15,6 +16,7 @@ function SignUpForm() {
   const supabase = createClient();
   const router = useRouter();
   const params = useSearchParams();
+  const t = useT();
   const [role, setRole] = useState<'student' | 'tutor'>(params.get('role') === 'tutor' ? 'tutor' : 'student');
   const [form, setForm] = useState({ email: '', password: '', fullName: '' });
   const [loading, setLoading] = useState(false);
@@ -46,7 +48,7 @@ function SignUpForm() {
         setCheckEmail(true); // email confirmation is switched on for this project
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Sign up failed. Please try again.');
+      setErrorMsg(err instanceof Error && err.message ? err.message : t('signup.err'));
     } finally {
       setLoading(false);
     }
@@ -57,12 +59,12 @@ function SignUpForm() {
       <div className="min-h-screen bg-[#050505] flex items-center justify-center p-6 text-white">
         <div className="max-w-md text-center space-y-4">
           <Mail className="mx-auto text-emerald-400" size={40} />
-          <h1 className="text-2xl font-black">Check your email</h1>
+          <h1 className="text-2xl font-black">{t('signup.checkEmail')}</h1>
           <p className="text-zinc-400">
-            We sent a confirmation link to <span className="text-white font-semibold">{form.email}</span>.
-            Open it to finish creating your account.
+            {t('signup.sentTo')} <span className="text-white font-semibold">{form.email}</span>.
+            {' '}{t('signup.openIt')}
           </p>
-          <Link href="/login" className="inline-block text-emerald-400 font-bold">Back to log in</Link>
+          <Link href="/login" className="inline-block text-emerald-400 font-bold">{t('signup.back')}</Link>
         </div>
       </div>
     );
@@ -78,6 +80,7 @@ function SignUpForm() {
         <div className="absolute inset-0 opacity-[0.03]" style={{ backgroundImage: `radial-gradient(#10b981 0.5px, transparent 0.5px)`, backgroundSize: '30px 30px' }} />
       </div>
 
+      <div className="absolute top-4 right-4 z-20"><LanguageToggle /></div>
       <div className="w-full max-w-4xl grid md:grid-cols-2 gap-12 items-center relative z-10">
         
         {/* Left Side: Branding & Info */}
@@ -87,11 +90,11 @@ function SignUpForm() {
               <Cpu className="text-emerald-400" size={32} />
             </div>
             <h1 className="text-5xl font-black tracking-tighter leading-tight">
-              JOIN <br />
+              {t('signup.join')} <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">SCHOLARGRID</span>
             </h1>
             <p className="text-zinc-400 text-lg max-w-xs leading-relaxed">
-              Students post what they need. Tutors in the area apply. You choose.
+              {t('signup.lead')}
             </p>
           </div>
 
@@ -100,13 +103,13 @@ function SignUpForm() {
                <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center group-hover:border-emerald-500/50 transition-colors">
                  <ShieldCheck size={18} className="text-emerald-500" />
                </div>
-               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">Phone stays private</span>
+               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">{t('signup.private')}</span>
              </div>
              <div className="flex items-center gap-4 group">
                <div className="w-10 h-10 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center group-hover:border-cyan-500/50 transition-colors">
                  <Fingerprint size={18} className="text-cyan-500" />
                </div>
-               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">Real reviews only</span>
+               <span className="text-sm font-mono text-zinc-500 uppercase tracking-widest">{t('signup.reviews')}</span>
              </div>
           </div>
         </div>
@@ -119,9 +122,9 @@ function SignUpForm() {
           <div className="mb-8 relative">
             <h2 className="text-xl font-bold flex items-center gap-2">
               <LockKeyhole size={20} className="text-emerald-500" /> 
-              Create your account
+              {t('signup.title')}
             </h2>
-            <p className="text-xs text-zinc-500 mt-1">It takes less than a minute.</p>
+            <p className="text-xs text-zinc-500 mt-1">{t('signup.subtitle')}</p>
           </div>
 
           {errorMsg && (
@@ -145,7 +148,7 @@ function SignUpForm() {
                       role === r ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : 'border-zinc-800 text-zinc-400 hover:border-zinc-600'
                     }`}
                   >
-                    {r === 'student' ? 'I need a tutor' : 'I am a tutor'}
+                    {r === 'student' ? t('signup.needTutor') : t('signup.amTutor')}
                   </button>
                 ))}
               </div>
@@ -156,7 +159,7 @@ function SignUpForm() {
                 </div>
                 <input
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm"
-                  placeholder="Full name"
+                  placeholder={t('signup.name')} aria-label={t('signup.name')}
                   autoComplete="name"
                   minLength={2}
                   maxLength={80}
@@ -171,7 +174,7 @@ function SignUpForm() {
                 </div>
                 <input 
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
-                  placeholder="Email" 
+                  placeholder={t('signup.email')} aria-label={t('signup.email')} 
                   type="email" autoComplete="email" 
                   onChange={e => setForm({...form, email: e.target.value})} 
                   required 
@@ -184,7 +187,7 @@ function SignUpForm() {
                 </div>
                 <input 
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
-                  placeholder="Password (at least 6 characters)" 
+                  placeholder={t('signup.password')} aria-label={t('signup.password')} 
                   type="password" autoComplete="new-password" minLength={6} 
                   onChange={e => setForm({...form, password: e.target.value})} 
                   required 
@@ -200,20 +203,20 @@ function SignUpForm() {
                 <Loader2 className="animate-spin" size={20} />
               ) : (
                 <>
-                  Create account <ChevronRight size={18} className="group-hover:translate-x-1 transition-transform" />
+                  {t('signup.submit')} <ChevronRight size={18} className="group-hover:translate-x-1 transition-transform" />
                 </>
               )}
             </button>
             <p className="text-[11px] text-zinc-500 text-center">
-              By creating an account you agree to our <Link href="/terms" className="underline hover:text-zinc-300">Terms</Link> and <Link href="/privacy" className="underline hover:text-zinc-300">Privacy</Link> policy.
+              {t('signup.agree1')} <Link href="/terms" className="underline hover:text-zinc-300">{t('footer.terms')}</Link> {t('signup.and')} <Link href="/privacy" className="underline hover:text-zinc-300">{t('footer.privacy')}</Link> {t('signup.agree2')}
             </p>
           </form>
 
           <div className="mt-8 text-center border-t border-zinc-800 pt-6">
             <p className="text-zinc-500 text-xs font-medium">
-              Already have an account? {' '}
+              {t('signup.have')} {' '}
               <Link href="/login" className="text-emerald-400 hover:text-emerald-300 font-bold">
-                Log in
+                {t('nav.login')}
               </Link>
             </p>
           </div>

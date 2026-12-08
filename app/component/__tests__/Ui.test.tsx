@@ -2,6 +2,10 @@ import { render, screen } from '@testing-library/react';
 import HomeUI from '../Ui';
 import type { TutorCard } from '@/lib/portal/queries';
 
+// The language button calls a server action and the router; neither exists in a unit test.
+jest.mock('@/lib/i18n/actions', () => ({ setLang: jest.fn() }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
+
 const tutor: TutorCard = {
   tutorId: '11111111-1111-4111-8111-111111111111',
   fullName: 'Nadia Rahman',

@@ -22,11 +22,11 @@ export default async function TutorsPage({ searchParams }: { searchParams: Promi
       <PageHeader title="Find a tutor" subtitle="Browse tutors by area and subject. To hire one, post a request and let tutors apply." />
 
       <form className="grid sm:grid-cols-[1fr_1fr_auto_auto] gap-3 mb-8 items-center">
-        <select name="area" defaultValue={one('area')} className={inputCls}>
+        <select name="area" aria-label="Area" defaultValue={one('area')} className={inputCls}>
           <option value="">All areas</option>
           {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
-        <select name="subject" defaultValue={one('subject')} className={inputCls}>
+        <select name="subject" aria-label="Subject" defaultValue={one('subject')} className={inputCls}>
           <option value="">All subjects</option>
           {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
