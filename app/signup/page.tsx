@@ -188,7 +188,7 @@ function SignUpForm() {
                 <input 
                   className="w-full bg-black/40 border border-zinc-800 pl-11 p-4 rounded-2xl focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 outline-none transition-all placeholder:text-zinc-700 text-sm" 
                   placeholder={t('signup.password')} aria-label={t('signup.password')} 
-                  type="password" autoComplete="new-password" minLength={6} 
+                  type="password" autoComplete="new-password" minLength={8} 
                   onChange={e => setForm({...form, password: e.target.value})} 
                   required 
                 />
