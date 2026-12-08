@@ -114,8 +114,9 @@ try {
     if (!code) throw new Error('no code shown');
   });
   await step('only a hash is stored in the database, never the code', async () => {
-    const [r] = await sql`select code_hash from app.class_sessions where application_id = ${app.id} and status = 'in_progress'`;
-    if (!r?.code_hash || r.code_hash.includes(code) || r.code_hash.length !== 64) throw new Error('bad hash: ' + r?.code_hash);
+    const [r] = await sql`select code_hash, code_hash = encode(extensions.digest(${code} || id::text, 'sha256'), 'hex') as salted
+                          from app.class_sessions where application_id = ${app.id} and status = 'in_progress'`;
+    if (!r?.salted || r.code_hash === code) throw new Error('bad hash: ' + r?.code_hash);
   });
   await step('the tutor types a WRONG code: refused, and the tries left are shown', async () => {
     await tp.reload(); const wrong = code === '1234' ? '4321' : '1234';

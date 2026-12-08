@@ -479,8 +479,12 @@ async function main() {
         if (!/^\d{4}$/.test(code)) throw new Error('not a 4-digit code: ' + code);
       });
       await ok(tx, 'only a hash of the code is stored, never the code', OWNER, async () => {
-        const [r] = await tx`select code_hash, status from app.class_sessions where id = ${c1}`;
-        if (!r.code_hash || r.code_hash.length !== 64 || r.code_hash.includes(code) || r.status !== 'in_progress') throw new Error(JSON.stringify(r));
+        // Exactly sha256(code + session id): a salted hash, not the code. (Checking that the hex
+        // text merely "doesn't contain" the 4 digits failed by chance about 1 run in 1000.)
+        const [r] = await tx`select code_hash, status,
+          code_hash = encode(extensions.digest(${code} || id::text, 'sha256'), 'hex') as salted
+          from app.class_sessions where id = ${c1}`;
+        if (!r.salted || r.code_hash === code || r.status !== 'in_progress') throw new Error(JSON.stringify(r));
       });
       await denied(tx, 'the student cannot check in', S1, (sp) => sp`select app.check_in(${c1}, ${code})`);
       const wrong = code === '1111' ? '2222' : '1111';
